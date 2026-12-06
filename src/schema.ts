@@ -11,7 +11,7 @@
  *
  * - **native** — the build tool's own. `detail`, `todo/doing/done/blocked`, priority
  *   is the order of the array, and everything the loop records lives on the task.
- * - **project** — the shape produced by a project's own todo CLI (see
+ * - **project** — the shape produced by a project's own todo skill CLI (see
  *   `docs/project-schema.md`). `description`, `active/in-progress/blocked` with
  *   finished work archived to a second file, priority from `urgency` then
  *   `order`, and a `[meta]` header the loop must not disturb.

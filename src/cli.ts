@@ -272,7 +272,7 @@ const USAGE = `build — autonomous task queue for pi
                                  --category <c>, --urgency <u> where the schema has them)
   build done <id> [summary...]    Mark done without verifying
   build block <id> <reason...>    Mark blocked
-  build reset <id>                Return a task to todo and clear attempts
+  build reset <id>                Return a task to status todo and clear attempts
   build verify [id]               Gather evidence and print the verdict as JSON
   build complete <id> [summary]   Verify, then mark done or record the failure
   build checkpoint [message...]   Commit everything in the working tree

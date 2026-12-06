@@ -1,6 +1,6 @@
 ---
 name: build
-description: Set up and run the build, an autonomous task queue, in a project — write build.toml and build-queue.toml, choose build and test commands that gate verification, author a queue of acts and plans, and drive it. Use when asked to set up the build, initialise a build queue, add work to one, choose a build_command for it, or start an autonomous build with /todo-run or `build run`.
+description: Set up and run the build, an autonomous task queue, in a project — write build.toml and build-queue.toml, choose build and test commands that gate verification, author a queue of acts and plans, and drive it. Use when asked to set up the build, initialise a build queue, add work to one, choose a build_command for it, or start an autonomous build with /build-run or `build run`.
 compatibility: Needs the build package installed and the `build` CLI on PATH. Node 22.18+, a git repository, and a reachable verifier model.
 ---
 
@@ -66,7 +66,7 @@ never *the project is finished*.
 
 ## Writing the queue
 
-Order is priority order — the loop always takes the first incomplete leaf.
+Order is priority order — the build always takes the first incomplete leaf.
 Parents are never handed to the model; a parent's work is its children, and it
 rolls up to `done` on its own once every child is done.
 
@@ -93,7 +93,7 @@ A level says what a session *does*, not how big the work is.
   Touches no files; a non-empty diff rejects the round.
 
 A plan may spawn either kind, so nesting is unbounded. Drop a single plan in and
-the loop grows the rest of the queue itself.
+the build grows the rest of the queue itself.
 
 ### Plans are re-entrant
 
@@ -120,7 +120,7 @@ Two rules keep it honest, both enforced mechanically:
 - **Looking is budgeted.** After `plan.look_budget` inspection calls (default 6)
   a planning round's tool results start telling it to stop looking: anything it
   still does not know is a research act, to be written down rather than dug at.
-  The todo tools are free, and acts are not metered.
+  The build tools are free, and acts are not metered.
 
 `plan.max_children` (default 5) caps a round, and `plan.max_depth` (default 8) is
 a backstop against a branch that only ever plans.
@@ -145,19 +145,19 @@ exist. Being specific here is what makes small models work.
 **In-session**, when already inside pi:
 
 ```
-/todo-run        start the loop
-/todo-status     show the queue
-/todo-stop       stop after the current task finishes
+/build-run       start the build
+/build-status    show the queue
+/build-stop      stop after the current task finishes
 ```
 
-`/todo-run` **takes over the session**. Each verified task replaces the
+`/build-run` **takes over the session**. Each verified task replaces the
 conversation with a fresh one, because the whole point is that the worker never
-carries stale context between tasks. Never start a loop in a session being used
+carries stale context between tasks. Never start a build in a session being used
 for something else.
 
 In-session, the worker is **whatever model the session is on**. `models.worker`
 in `build.toml` is only read by the shell driver — the extension cannot set a
-model on a session it is in the middle of replacing. `/todo-run` warns when the
+model on a session it is in the middle of replacing. `/build-run` warns when the
 two disagree, but it does not switch: use `/model` first if you meant to.
 
 **Shell driver**, one process per task:
@@ -180,7 +180,7 @@ the two signals that a task was not atomic. The shell driver has no such signal.
 
 ## How a task closes
 
-1. The worker calls `todo_complete`.
+1. The worker calls `build_complete`.
 2. The build and test commands run. Failure, or an empty diff, is a hard failure
    before any model is called.
 3. The verifier sees the task text, the changed files, and the diff — not the
@@ -188,7 +188,7 @@ the two signals that a task was not atomic. The shell driver has no such signal.
 4. Pass: archived, committed, fresh session for the next task.
 5. Fail: the rejection lands in the worker's context without ending the turn, so
    it continues rather than starting cold. Three strikes blocks the task and
-   halts the loop.
+   halts the build.
 
 An unreachable or unparseable verifier fails closed. Silence is never a pass.
 
@@ -209,7 +209,7 @@ not that the model is incapable. Read the recorded failure, rewrite the
 `--detail` to be specific, then reset it.
 
 An act flagged as over budget was not atomic. Split it, or set
-`atomic.on_overflow = "promote"` to have the loop turn a failed oversized act
+`atomic.on_overflow = "promote"` to have the build turn a failed oversized act
 into a plan and decide its next steps itself.
 
 ## Things worth knowing
@@ -217,7 +217,7 @@ into a plan and decide its next steps itself.
 - Keep the verifier a *different* model from the worker. A model judging its own
   output is the weakest form of this check.
 - `build-queue.toml` and `build.toml` are excluded from the diff the verifier sees,
-  so the loop's own bookkeeping cannot make an empty task look productive.
+  so the build's own bookkeeping cannot make an empty task look productive.
 - A well-formed but useless round passes the mechanical gate. Whether a small
   model plans *well* is not something tooling can answer — read the first few
   rounds it produces before leaving it alone with a project.

@@ -163,22 +163,22 @@ beforeEach(() => {
 });
 
 test("registers the documented commands and tools", () => {
-	assert.deepEqual([...h.commands.keys()].sort(), ["todo-advance", "todo-run", "todo-status", "todo-stop"]);
-	assert.deepEqual([...h.tools.keys()].sort(), ["todo_add", "todo_block", "todo_complete", "todo_read"]);
+	assert.deepEqual([...h.commands.keys()].sort(), ["build-advance", "build-run", "build-status", "build-stop"]);
+	assert.deepEqual([...h.tools.keys()].sort(), ["build_add", "build_block", "build_complete", "build_read"]);
 	for (const event of ["before_agent_start", "context", "tool_result", "session_before_compact", "agent_settled"]) {
 		assert.ok(h.events.has(event), `missing handler for ${event}`);
 	}
 });
 
-test("todo-run claims the first leaf and kicks off a fresh session", async () => {
-	await run("todo-run");
+test("build-run claims the first leaf and kicks off a fresh session", async () => {
+	await run("build-run");
 	const current = store();
 	assert.equal(current.run.running, true);
 	assert.equal(current.run.current, "greet");
 	assert.equal(current.tasks[0].status, "doing");
 	assert.equal(h.newSessions.length, 1);
 	assert.match(h.newSessions[0], /Add a greet function/);
-	assert.match(h.newSessions[0], /todo_complete/);
+	assert.match(h.newSessions[0], /build_complete/);
 });
 
 test("a worker model the session is not on is called out at the start of the run", async () => {
@@ -189,7 +189,7 @@ test("a worker model the session is not on is called out at the start of the run
 		path.join(h.repo, "build.toml"),
 		CONFIG.replace('worker = "inherit"', 'worker = "openai-codex/gpt-5.6-terra"'),
 	);
-	await run("todo-run");
+	await run("build-run");
 	const warning = h.notifications.find((message) => message.includes("models.worker"));
 	assert.ok(warning, `no worker-model warning in ${JSON.stringify(h.notifications)}`);
 	assert.match(warning, /openai-codex\/gpt-5\.6-terra/);
@@ -200,7 +200,7 @@ test("a worker model the session is not on is called out at the start of the run
 
 test("a worker model matching the session's is left unmentioned", async () => {
 	fs.writeFileSync(path.join(h.repo, "build.toml"), CONFIG.replace('worker = "inherit"', 'worker = "ollama/fake-worker"'));
-	await run("todo-run");
+	await run("build-run");
 	assert.equal(
 		h.notifications.find((message) => message.includes("models.worker")),
 		undefined,
@@ -208,16 +208,16 @@ test("a worker model matching the session's is left unmentioned", async () => {
 });
 
 test("the task is pinned into the system prompt", async () => {
-	await run("todo-run");
+	await run("build-run");
 	const result = (await h.emit("before_agent_start", { systemPrompt: "BASE" })) as { systemPrompt: string };
 	assert.match(result.systemPrompt, /^BASE/);
 	assert.match(result.systemPrompt, /greet \[code\]: Add a greet function/);
 });
 
 test("a passing verdict closes the task and queues the advance", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
-	const result = await call("todo_complete", { summary: "added greet.ts" });
+	const result = await call("build_complete", { summary: "added greet.ts" });
 	assert.equal(result.terminate, true);
 	assert.deepEqual(result.usage, { input: 10, output: 5 });
 
@@ -225,14 +225,14 @@ test("a passing verdict closes the task and queues the advance", async () => {
 	assert.equal(current.tasks[0].status, "done");
 	assert.equal(current.tasks[0].summary, "added greet.ts");
 	assert.equal(current.run.current, "");
-	assert.deepEqual(h.sent, [{ text: "/todo-advance", options: { deliverAs: "followUp", expandPromptTemplates: true } }]);
+	assert.deepEqual(h.sent, [{ text: "/build-advance", options: { deliverAs: "followUp", expandPromptTemplates: true } }]);
 });
 
 test("a rejection resumes the worker instead of ending the turn", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
 	h.verdict = '{"pass": false, "reason": "greet.ts does not export greet"}';
-	const result = await call("todo_complete", { summary: "done I think" });
+	const result = await call("build_complete", { summary: "done I think" });
 
 	assert.equal(result.terminate, undefined);
 	assert.equal(result.isError, true);
@@ -246,12 +246,12 @@ test("a rejection resumes the worker instead of ending the turn", async () => {
 });
 
 test("three rejections block the task and stop the loop", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
 	h.verdict = '{"pass": false, "reason": "still missing the export"}';
-	await call("todo_complete", { summary: "attempt one" });
-	await call("todo_complete", { summary: "attempt two" });
-	const result = await call("todo_complete", { summary: "attempt three" });
+	await call("build_complete", { summary: "attempt one" });
+	await call("build_complete", { summary: "attempt two" });
+	const result = await call("build_complete", { summary: "attempt three" });
 
 	assert.equal(result.terminate, true);
 	const current = store();
@@ -261,46 +261,46 @@ test("three rejections block the task and stop the loop", async () => {
 });
 
 test("an empty diff is rejected before the verifier is consulted", async () => {
-	await run("todo-run");
+	await run("build-run");
 	h.verdict = '{"pass": true, "reason": "trust me"}';
-	const result = await call("todo_complete", { summary: "nothing to see" });
+	const result = await call("build_complete", { summary: "nothing to see" });
 	assert.equal(result.terminate, undefined);
 	assert.match(JSON.stringify(result.content), /No file changes/);
 	assert.equal(store().tasks[0].attempts, 1);
 });
 
-test("todo_block halts immediately", async () => {
-	await run("todo-run");
-	const result = await call("todo_block", { reason: "the spec contradicts itself" });
+test("build_block halts immediately", async () => {
+	await run("build-run");
+	const result = await call("build_block", { reason: "the spec contradicts itself" });
 	assert.equal(result.terminate, true);
 	const current = store();
 	assert.equal(current.tasks[0].status, "blocked");
 	assert.equal(current.run.running, false);
 });
 
-test("a run that ends without todo_complete halts rather than advancing", async () => {
-	await run("todo-run");
+test("a run that ends without build_complete halts rather than advancing", async () => {
+	await run("build-run");
 	await h.emit("agent_start", {});
 	await h.emit("agent_settled", {});
 
 	const current = store();
 	assert.equal(current.run.running, false);
 	assert.equal(current.tasks[0].status, "doing");
-	assert.match(h.notifications.join("\n"), /ended without calling todo_complete/);
+	assert.match(h.notifications.join("\n"), /ended without calling build_complete/);
 });
 
 test("agent_settled is silent when the task already resolved", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
 	await h.emit("agent_start", {});
-	await call("todo_complete", { summary: "added greet.ts" });
+	await call("build_complete", { summary: "added greet.ts" });
 	h.notifications.length = 0;
 	await h.emit("agent_settled", {});
 	assert.equal(h.notifications.length, 0);
 });
 
 test("old bulky tool results are elided once context is tight", async () => {
-	await run("todo-run");
+	await run("build-run");
 	const bulk = "x".repeat(4000);
 	const messages = [
 		{ role: "user", content: [{ type: "text", text: "go" }] },
@@ -321,7 +321,7 @@ test("old bulky tool results are elided once context is tight", async () => {
 });
 
 test("old thinking is cut to its tail, recent thinking is left whole", async () => {
-	await run("todo-run");
+	await run("build-run");
 	const reasoning = `${"a".repeat(4000)}\nthe conclusion is that release() is idempotent`;
 	const messages = [
 		{ role: "user", content: [{ type: "text", text: "go" }] },
@@ -352,7 +352,7 @@ test("thinking_keep_bytes = 0 drops old reasoning without emptying the block", a
 		path.join(h.repo, "build.toml"),
 		CONFIG.replace("tool_output_max_bytes = 64", "tool_output_max_bytes = 64\nthinking_keep_bytes = 0"),
 	);
-	await run("todo-run");
+	await run("build-run");
 	const messages = [
 		{ role: "assistant", content: [{ type: "thinking", thinking: "x".repeat(4000) }] },
 		{ role: "assistant", content: [{ type: "text", text: "a" }] },
@@ -365,7 +365,7 @@ test("thinking_keep_bytes = 0 drops old reasoning without emptying the block", a
 });
 
 test("context is left alone while there is headroom", async () => {
-	await run("todo-run");
+	await run("build-run");
 	h.ctx.getContextUsage = () => ({ tokens: 100, percent: 10, contextWindow: 1000 });
 	const result = await h.emit("context", {
 		messages: [{ role: "toolResult", toolName: "read", content: [{ type: "text", text: "y".repeat(4000) }] }],
@@ -374,7 +374,7 @@ test("context is left alone while there is headroom", async () => {
 });
 
 test("bulky tool output is capped and spilled to a file", async () => {
-	await run("todo-run");
+	await run("build-run");
 	const text = "line\n".repeat(500);
 	const result = (await h.emit("tool_result", { toolName: "bash", content: [{ type: "text", text }] })) as {
 		content: { text: string }[];
@@ -388,7 +388,7 @@ test("bulky tool output is capped and spilled to a file", async () => {
 });
 
 test("a capped result keeps both ends, weighted towards the one the tool usually needs", async () => {
-	await run("todo-run");
+	await run("build-run");
 	const doc = `TOP OF FILE\n${"filler line\n".repeat(500)}END OF FILE`;
 
 	const read = (await h.emit("tool_result", { toolName: "read", content: [{ type: "text", text: doc }] })) as {
@@ -419,16 +419,16 @@ test("the default cap fits a real source file, which 2048 did not", () => {
 });
 
 test("small tool output passes through untouched", async () => {
-	await run("todo-run");
+	await run("build-run");
 	const result = await h.emit("tool_result", { toolName: "bash", content: [{ type: "text", text: "ok" }] });
 	assert.equal(result, undefined);
 });
 
 test("compaction returns fields rather than prose", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
 	h.verdict = '{"pass": false, "reason": "the export is missing"}';
-	await call("todo_complete", { summary: "attempt" });
+	await call("build_complete", { summary: "attempt" });
 
 	const result = (await h.emit("session_before_compact", {
 		preparation: { firstKeptEntryId: "entry-9", tokensBefore: 12345 },
@@ -453,19 +453,19 @@ test("hooks stay out of the way when the loop is not running", async () => {
 	assert.equal(await h.emit("tool_result", { toolName: "bash", content: [{ type: "text", text: "q".repeat(4000) }] }), undefined);
 });
 
-test("todo-stop leaves progress in place", async () => {
-	await run("todo-run");
-	await run("todo-stop");
+test("build-stop leaves progress in place", async () => {
+	await run("build-run");
+	await run("build-stop");
 	const current = store();
 	assert.equal(current.run.running, false);
 	assert.equal(current.tasks[0].status, "doing");
 });
 
-test("todo-advance moves to the next task in a fresh session", async () => {
-	await run("todo-run");
+test("build-advance moves to the next task in a fresh session", async () => {
+	await run("build-run");
 	writeWork();
-	await call("todo_complete", { summary: "added greet.ts" });
-	await run("todo-advance");
+	await call("build_complete", { summary: "added greet.ts" });
+	await run("build-advance");
 
 	const current = store();
 	assert.equal(current.run.current, "farewell");
@@ -474,13 +474,13 @@ test("todo-advance moves to the next task in a fresh session", async () => {
 });
 
 test("the loop reports an empty queue instead of spinning", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
-	await call("todo_complete", { summary: "one" });
-	await run("todo-advance");
+	await call("build_complete", { summary: "one" });
+	await run("build-advance");
 	fs.writeFileSync(path.join(h.repo, "farewell.ts"), "export const bye = () => 'bye';\n");
-	await call("todo_complete", { summary: "two" });
-	await run("todo-advance");
+	await call("build_complete", { summary: "two" });
+	await run("build-advance");
 
 	assert.equal(store().run.running, false);
 	assert.match(h.notifications.join("\n"), /Queue empty/);
@@ -511,18 +511,18 @@ attempts = 0
 
 test("a plan with no round yet is handed out as planning, not as work", async () => {
 	withEpic();
-	await run("todo-run");
+	await run("build-run");
 	assert.equal(h.newSessions.length, 1);
 	assert.match(h.newSessions[0], /You are \*\*not\*\* implementing this/);
-	assert.match(h.newSessions[0], /todo_add/);
+	assert.match(h.newSessions[0], /build_add/);
 });
 
-test("todo_add files this round's items under the plan", async () => {
+test("build_add files this round's items under the plan", async () => {
 	withEpic();
-	await run("todo-run");
-	const first = await call("todo_add", { title: "Rotate the signing secrets", detail: "Touch src/keys.ts only." });
+	await run("build-run");
+	const first = await call("build_add", { title: "Rotate the signing secrets", detail: "Touch src/keys.ts only." });
 	assert.equal(first.isError, undefined);
-	await call("todo_add", { title: "Add a TOTP second factor", detail: "New file src/mfa.ts.", level: "plan" });
+	await call("build_add", { title: "Add a TOTP second factor", detail: "New file src/mfa.ts.", level: "plan" });
 
 	const tasks = store().tasks;
 	assert.deepEqual(
@@ -539,9 +539,9 @@ test("a second item titled like the first is added, and said to be alike", async
 	// a half hours. A retry has no memory of the last one, so the only place
 	// this can be noticed is the moment the row goes in.
 	withEpic();
-	await run("todo-run");
-	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
-	const second = await call("todo_add", { title: "Rotate the signing secret", detail: "src/keys.ts again" });
+	await run("build-run");
+	await call("build_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
+	const second = await call("build_add", { title: "Rotate the signing secret", detail: "src/keys.ts again" });
 
 	assert.equal(second.isError, undefined, "advisory, never a refusal");
 	assert.equal(store().tasks.length, 3, "and the item really is queued");
@@ -553,21 +553,21 @@ test("a second item titled like the first is added, and said to be alike", async
 test("an item resembling a finished sibling is flagged too", async () => {
 	// The one that matters most: the round that re-queues what it already did.
 	withEpic();
-	await run("todo-run");
-	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
+	await run("build-run");
+	await call("build_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
 	const tasks = store();
 	tasks.tasks[1].status = "done";
 	saveStore(path.join(h.repo, "build-queue.toml"), tasks);
 
-	const again = await call("todo_add", { title: "Rotate the signing secrets now", detail: "src/keys.ts" });
+	const again = await call("build_add", { title: "Rotate the signing secrets now", detail: "src/keys.ts" });
 	assert.match(JSON.stringify(again.content), /\(done\) is already titled/);
 });
 
 test("an item unlike its siblings carries no duplicate note", async () => {
 	withEpic();
-	await run("todo-run");
-	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
-	const other = await call("todo_add", { title: "Add a TOTP second factor", detail: "src/mfa.ts" });
+	await run("build-run");
+	await call("build_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
+	const other = await call("build_add", { title: "Add a TOTP second factor", detail: "src/mfa.ts" });
 	assert.ok(!/already titled/.test(JSON.stringify(other.content)), "no false alarm on unrelated work");
 });
 
@@ -575,16 +575,16 @@ test("an id that had to be disambiguated says so", async () => {
 	// Two rows one character apart in id and identical in intent is exactly
 	// what the -2 suffix hides. The suffix is right; doing it silently is not.
 	withEpic();
-	await run("todo-run");
-	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts", id: "rotate" });
-	const second = await call("todo_add", { title: "Something else entirely here", detail: "src/other.ts", id: "rotate" });
+	await run("build-run");
+	await call("build_add", { title: "Rotate the signing secrets", detail: "src/keys.ts", id: "rotate" });
+	const second = await call("build_add", { title: "Something else entirely here", detail: "src/other.ts", id: "rotate" });
 	assert.match(JSON.stringify(second.content), /auth\.rotate was taken, so this went in as auth\.rotate-2/);
 	assert.equal(store().tasks[2].id, "auth.rotate-2");
 });
 
-test("todo_add refuses on an act", async () => {
-	await run("todo-run"); // the default queue head, "greet", is a plain act
-	const result = await call("todo_add", { title: "Something else entirely", detail: "..." });
+test("build_add refuses on an act", async () => {
+	await run("build-run"); // the default queue head, "greet", is a plain act
+	const result = await call("build_add", { title: "Something else entirely", detail: "..." });
 	assert.equal(result.isError, true);
 	assert.match(JSON.stringify(result.content), /is an act, not a plan/);
 	assert.equal(store().tasks.length, 2);
@@ -592,14 +592,14 @@ test("todo_add refuses on an act", async () => {
 
 test("a planning round closes with no model call and no test run", async () => {
 	withEpic();
-	await run("todo-run");
-	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
-	await call("todo_add", { title: "Add a TOTP second factor", detail: "src/mfa.ts" });
+	await run("build-run");
+	await call("build_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
+	await call("build_add", { title: "Add a TOTP second factor", detail: "src/mfa.ts" });
 
 	// Any verdict the fake model would return is the wrong answer here; the
 	// round must be decided without asking it at all.
 	h.verdict = '{"pass": false, "reason": "the model should never have been consulted"}';
-	const result = await call("todo_complete", { summary: "two next steps" });
+	const result = await call("build_complete", { summary: "two next steps" });
 
 	assert.equal(result.terminate, true);
 	assert.equal(result.isError, undefined);
@@ -612,12 +612,12 @@ test("a planning round closes with no model call and no test run", async () => {
 
 test("a planning round that touched the tree is rejected", async () => {
 	withEpic();
-	await run("todo-run");
-	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
-	await call("todo_add", { title: "Add a TOTP second factor", detail: "src/mfa.ts" });
+	await run("build-run");
+	await call("build_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
+	await call("build_add", { title: "Add a TOTP second factor", detail: "src/mfa.ts" });
 	writeWork(); // a plan that wrote code
 
-	const result = await call("todo_complete", { summary: "split it and got started" });
+	const result = await call("build_complete", { summary: "split it and got started" });
 	assert.equal(result.isError, true);
 	assert.match(JSON.stringify(result.content), /not code/);
 	assert.equal(store().tasks[0].status, "doing");
@@ -625,19 +625,19 @@ test("a planning round that touched the tree is rejected", async () => {
 
 test("an empty first round is rejected without consulting the verifier", async () => {
 	withEpic();
-	await run("todo-run");
-	const result = await call("todo_complete", { summary: "nothing to plan" });
+	await run("build-run");
+	const result = await call("build_complete", { summary: "nothing to plan" });
 	assert.equal(result.isError, true);
 	assert.match(JSON.stringify(result.content), /first round has to produce work/);
 });
 
 test("compaction inside a task flags it as too coarse", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
 	await h.emit("session_before_compact", {
 		preparation: { firstKeptEntryId: "e1", tokensBefore: 9000 },
 	});
-	await call("todo_complete", { summary: "done" });
+	await call("build_complete", { summary: "done" });
 
 	const done = store().tasks[0];
 	assert.equal(done.overflowed, true);
@@ -648,27 +648,27 @@ test("compaction inside a task flags it as too coarse", async () => {
 
 test("with on_overflow = promote, an oversized failure becomes a plan", async () => {
 	fs.writeFileSync(path.join(h.repo, "build.toml"), `${CONFIG}\n[atomic]\non_overflow = "promote"\nmax_files = 5\n`);
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
 	await h.emit("session_before_compact", { preparation: { firstKeptEntryId: "e1", tokensBefore: 9000 } });
 
 	h.verdict = '{"pass": false, "reason": "greet is still not exported"}';
-	const result = await call("todo_complete", { summary: "tried" });
+	const result = await call("build_complete", { summary: "tried" });
 
 	assert.equal(result.terminate, true);
 	const task = store().tasks[0];
 	assert.equal(task.level, "plan");
 	assert.equal(task.status, "todo");
 	assert.equal(task.attempts, 0);
-	assert.deepEqual(h.sent, [{ text: "/todo-advance", options: { deliverAs: "followUp", expandPromptTemplates: true } }]);
+	assert.deepEqual(h.sent, [{ text: "/build-advance", options: { deliverAs: "followUp", expandPromptTemplates: true } }]);
 });
 
 test("the default is to warn, not to restructure the queue", async () => {
-	await run("todo-run");
+	await run("build-run");
 	writeWork();
 	await h.emit("session_before_compact", { preparation: { firstKeptEntryId: "e1", tokensBefore: 9000 } });
 	h.verdict = '{"pass": false, "reason": "greet is still not exported"}';
-	await call("todo_complete", { summary: "tried" });
+	await call("build_complete", { summary: "tried" });
 
 	const task = store().tasks[0];
 	assert.equal(task.level, undefined);
@@ -678,8 +678,8 @@ test("the default is to warn, not to restructure the queue", async () => {
 
 test("a planning round carries this round's items across compaction", async () => {
 	withEpic();
-	await run("todo-run");
-	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
+	await run("build-run");
+	await call("build_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
 
 	const result = (await h.emit("session_before_compact", {
 		preparation: { firstKeptEntryId: "e1", tokensBefore: 9000 },
@@ -693,7 +693,7 @@ test("a planning round carries this round's items across compaction", async () =
 
 test("a planning round's looking is budgeted, and the budget names the exit", async () => {
 	withEpic();
-	await run("todo-run");
+	await run("build-run");
 	const look = async () =>
 		((await h.emit("tool_result", { toolName: "bash", content: [{ type: "text", text: "ok" }] })) as
 			| { content: { text: string }[] }
@@ -711,15 +711,15 @@ test("a planning round's looking is budgeted, and the budget names the exit", as
 
 test("writing items down is never charged against the looking budget", async () => {
 	withEpic();
-	await run("todo-run");
+	await run("build-run");
 	for (let i = 0; i < 8; i++) {
-		const out = await h.emit("tool_result", { toolName: "todo_add", content: [{ type: "text", text: "Added" }] });
+		const out = await h.emit("tool_result", { toolName: "build_add", content: [{ type: "text", text: "Added" }] });
 		assert.equal(out, undefined, "build tools must stay free");
 	}
 });
 
 test("an act may read the repository without being metered", async () => {
-	await run("todo-run");
+	await run("build-run");
 	for (let i = 0; i < 8; i++) {
 		const out = await h.emit("tool_result", { toolName: "bash", content: [{ type: "text", text: "ok" }] });
 		assert.equal(out, undefined, "acts are supposed to read the repo");
@@ -730,17 +730,17 @@ test("under the shell driver the session defers completion instead of doing it t
 	// `build run` and bin/build-loop.sh verify, commit and advance in the driver
 	// process. Both sides read the same loop.running flag, so without the
 	// BUILD_DRIVER signal the session repeats all three: two verifier calls
-	// per task, two commits, and then /todo-advance trying to replace a print
+	// per task, two commits, and then /build-advance trying to replace a print
 	// mode session that is already exiting.
 	const saved = process.env.BUILD_DRIVER;
 	process.env.BUILD_DRIVER = "shell";
 	try {
 		const shell = build();
-		await shell.commands.get("todo-run")!("", shell.commandCtx);
+		await shell.commands.get("build-run")!("", shell.commandCtx);
 		fs.writeFileSync(path.join(shell.repo, "greet.ts"), "export const greet = () => 'hi';\n");
 
 		const result = await shell.tools
-			.get("todo_complete")!
+			.get("build_complete")!
 			.execute("id" as never, { summary: "added greet.ts" } as never, undefined as never, undefined as never, shell.ctx as never);
 
 		assert.equal(result.terminate, true);
@@ -750,7 +750,7 @@ test("under the shell driver the session defers completion instead of doing it t
 		const current = loadStore(path.join(shell.repo, "build-queue.toml"));
 		assert.equal(current.tasks[0].status, "doing");
 		// No advance queued: there is no session for the driver's successor to replace.
-		assert.deepEqual(shell.sent.filter((m) => m.text === "/todo-advance"), []);
+		assert.deepEqual(shell.sent.filter((m) => m.text === "/build-advance"), []);
 
 		// The task stays "doing" until the driver rules, so agent_settled must not
 		// read that as a run that ended without completing — doing so halts the
@@ -761,10 +761,10 @@ test("under the shell driver the session defers completion instead of doing it t
 		for (const handler of settled) await (handler as (e: unknown, c: unknown) => Promise<void>)({}, shell.ctx);
 		assert.equal(loadStore(path.join(shell.repo, "build-queue.toml")).run.running, true);
 
-		// /todo-advance must be inert here: replacing the session is the driver's
+		// /build-advance must be inert here: replacing the session is the driver's
 		// job, done by starting a new process.
 		const before = shell.newSessions.length;
-		await shell.commands.get("todo-advance")!("", shell.commandCtx);
+		await shell.commands.get("build-advance")!("", shell.commandCtx);
 		assert.equal(shell.newSessions.length, before);
 	} finally {
 		if (saved === undefined) delete process.env.BUILD_DRIVER;
@@ -772,9 +772,9 @@ test("under the shell driver the session defers completion instead of doing it t
 	}
 });
 
-/** todo_read results, typed once so the assertions below stay readable. */
+/** build_read results, typed once so the assertions below stay readable. */
 const readTool = async (params: Record<string, unknown>) =>
-	(await call("todo_read", params)) as unknown as {
+	(await call("build_read", params)) as unknown as {
 		content: { text: string }[];
 		details: { count?: number };
 		isError?: boolean;
@@ -785,8 +785,8 @@ const readTool = async (params: Record<string, unknown>) =>
  * neighbouring task covered read build-queue.toml with awk. These pin the two bounds
  * that make the sanctioned route cheaper than that one.
  */
-test("todo_read returns the assigned task in full", async () => {
-	await run("todo-run");
+test("build_read returns the assigned task in full", async () => {
+	await run("build-run");
 	const result = await readTool({});
 	assert.equal(result.isError, undefined);
 	const text = result.content[0].text;
@@ -794,8 +794,8 @@ test("todo_read returns the assigned task in full", async () => {
 	assert.match(text, /Create greet\.ts exporting greet\(name\)/, "self is the one task that carries its detail");
 });
 
-test("todo_read never hands over a neighbour's detail", async () => {
-	await run("todo-run");
+test("build_read never hands over a neighbour's detail", async () => {
+	await run("build-run");
 	const result = await readTool({ relation: "siblings" });
 	const text = result.content[0].text;
 	assert.match(text, /farewell \[code\] todo — Add a farewell function/);
@@ -807,15 +807,15 @@ test("todo_read never hands over a neighbour's detail", async () => {
 	assert.equal(result.details.count, 1, "siblings excludes the assigned task itself");
 });
 
-test("todo_read reports an empty relation rather than falling back to the whole queue", async () => {
-	await run("todo-run");
+test("build_read reports an empty relation rather than falling back to the whole queue", async () => {
+	await run("build-run");
 	const result = await readTool({ relation: "children" });
 	assert.match(result.content[0].text, /greet has no children/);
 	assert.equal(result.details.count, 0);
 });
 
-test("todo_read caps a long relation", async () => {
-	await run("todo-run");
+test("build_read caps a long relation", async () => {
+	await run("build-run");
 	// Twenty siblings: more than one call should be able to spend the worker's
 	// window on, however they got there.
 	const file = path.join(h.repo, "build-queue.toml");
@@ -838,7 +838,7 @@ test("todo_read caps a long relation", async () => {
 	assert.doesNotMatch(text, /nobody else should ever see/);
 });
 
-test("todo_read refuses when nothing is assigned", async () => {
+test("build_read refuses when nothing is assigned", async () => {
 	const result = await readTool({});
 	assert.equal(result.isError, true);
 });
@@ -855,7 +855,7 @@ test("a named tool's result is recorded for the verifier; an unnamed one is not"
 	const file = path.join(h.repo, "..", `evidence-${process.pid}-${Date.now()}.md`);
 	process.env.BUILD_EVIDENCE_FILE = file;
 	try {
-		await run("todo-run");
+		await run("build-run");
 		await h.emit("tool_result", { toolName: "android_install", content: [{ type: "text", text: "Installed app-debug.apk." }] });
 		await h.emit("tool_result", { toolName: "bash", content: [{ type: "text", text: "ls said nothing useful" }] });
 
@@ -882,7 +882,7 @@ test("nothing is recorded when no tool is named", async () => {
 	const file = path.join(h.repo, "..", `evidence-none-${process.pid}-${Date.now()}.md`);
 	process.env.BUILD_EVIDENCE_FILE = file;
 	try {
-		await run("todo-run");
+		await run("build-run");
 		await h.emit("tool_result", { toolName: "android_install", content: [{ type: "text", text: "Installed app-debug.apk." }] });
 		assert.equal(fs.existsSync(file), false, "an empty allowlist writes no file at all");
 	} finally {
@@ -892,7 +892,7 @@ test("nothing is recorded when no tool is named", async () => {
 });
 
 test("the memory file is read whole, never capped", async () => {
-	await run("todo-run");
+	await run("build-run");
 	const notes = `# Notes\n${"a finding worth keeping\n".repeat(300)}THE LAST FINDING`;
 	for (const call of [
 		{ toolName: "read", input: { path: "NOTES.md" } },

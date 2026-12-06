@@ -6,10 +6,10 @@
  * Completion is an explicit tool call that has to get past a verifier which
  * never sees the worker's own account of what it did.
  *
- *   /todo-run       start the loop
- *   /todo-stop      stop after the current task
- *   /todo-status    show the queue
- *   /todo-advance   internal: archive and start the next task
+ *   /build-run       start the build
+ *   /build-stop      stop after the current task
+ *   /build-status    show the queue
+ *   /build-advance   internal: archive and start the next task
  *
  * Load with:  pi -e /path/to/build/extension/index.ts
  */
@@ -69,10 +69,10 @@ import {
 import { checkPlanRound, nearDuplicate, type PlanVerdict } from "../src/plan.ts";
 
 /**
- * The most a single todo_read relation may return. A breakdown of thirty
+ * The most a single build_read relation may return. A breakdown of thirty
  * children is legal; spending the worker's window on the list of them is not.
  */
-const TODO_READ_MAX_ROWS = 12;
+const BUILD_READ_MAX_ROWS = 12;
 import { completerFor } from "../src/providers.ts";
 import { verify, type Completer, type Verdict } from "../src/verify.ts";
 
@@ -176,7 +176,7 @@ export default function (pi: ExtensionAPI) {
 	 *
 	 * Both drivers read the same `loop.running` flag, so without this the
 	 * extension tries to drive a loop the driver is already driving: the task is
-	 * verified twice and committed twice, and `/todo-advance` then attempts to
+	 * verified twice and committed twice, and `/build-advance` then attempts to
 	 * replace a print mode session, which throws a stale-context error. One loop,
 	 * one owner.
 	 */
@@ -380,7 +380,7 @@ export default function (pi: ExtensionAPI) {
 		if (config.loop.checkpoint === "require-clean" && !(await isTreeClean(cwd, ownedPaths(store)))) {
 			store.run.running = false;
 			write(store);
-			say(ctx, "Working tree is dirty and checkpoint = require-clean. Commit or stash, then /todo-run.", "error");
+			say(ctx, "Working tree is dirty and checkpoint = require-clean. Commit or stash, then /build-run.", "error");
 			return;
 		}
 
@@ -448,7 +448,7 @@ export default function (pi: ExtensionAPI) {
 		);
 	};
 
-	pi.registerCommand("todo-run", {
+	pi.registerCommand("build-run", {
 		description: "Work build-queue.toml until the queue is empty",
 		handler: async (args, ctx) => {
 			init(ctx);
@@ -466,7 +466,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("todo-advance", {
+	pi.registerCommand("build-advance", {
 		description: "Internal: start the next task in a fresh session",
 		handler: async (_args, ctx) => {
 			init(ctx);
@@ -480,7 +480,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("todo-stop", {
+	pi.registerCommand("build-stop", {
 		description: "Stop the build",
 		handler: async (_args, ctx) => {
 			init(ctx);
@@ -491,7 +491,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("todo-status", {
+	pi.registerCommand("build-status", {
 		description: "Show the build queue",
 		handler: async (_args, ctx) => {
 			init(ctx);
@@ -513,11 +513,11 @@ export default function (pi: ExtensionAPI) {
 	// ------------------------------------------------------------------- tools
 
 	pi.registerTool({
-		name: "todo_complete",
+		name: "build_complete",
 		label: "Complete Task",
 		description:
 			"Mark the assigned task complete. Only call this when the work is actually finished — the change is verified against the diff and the test output before it is accepted.",
-		promptSnippet: "Call todo_complete when the assigned task is done.",
+		promptSnippet: "Call build_complete when the assigned task is done.",
 		parameters: Type.Object({
 			summary: Type.String({ description: "One line describing what changed." }),
 		}),
@@ -574,7 +574,7 @@ export default function (pi: ExtensionAPI) {
 					store.run.last_failure = "";
 					write(store);
 					await checkpoint(task, params.summary);
-					pi.sendUserMessage("/todo-advance", { deliverAs: "followUp", expandPromptTemplates: true });
+					pi.sendUserMessage("/build-advance", { deliverAs: "followUp", expandPromptTemplates: true });
 					return {
 						content: [{ type: "text", text: `${verdict.reason} ${task.id} stays open and is revisited once these are done.` }],
 						details: { taskId: task.id, verdict },
@@ -586,7 +586,7 @@ export default function (pi: ExtensionAPI) {
 				write(store);
 				await checkpoint(task, params.summary);
 				// A tool cannot replace the session itself, so queue the command that can.
-				pi.sendUserMessage("/todo-advance", { deliverAs: "followUp", expandPromptTemplates: true });
+				pi.sendUserMessage("/build-advance", { deliverAs: "followUp", expandPromptTemplates: true });
 				return {
 					content: [{ type: "text", text: `Verified and closed ${task.id}.${overflowNote} Moving to the next task.` }],
 					details: { taskId: task.id, verdict },
@@ -605,7 +605,7 @@ export default function (pi: ExtensionAPI) {
 				task.research_budget = researchBudgetOf(task, config.plan.research_budget);
 				write(store);
 				say(ctx, `${task.id} was too coarse (${task.overflow_reason}); its next steps get decided instead.`, "warning");
-				pi.sendUserMessage("/todo-advance", { deliverAs: "followUp", expandPromptTemplates: true });
+				pi.sendUserMessage("/build-advance", { deliverAs: "followUp", expandPromptTemplates: true });
 				return {
 					content: [
 						{
@@ -639,7 +639,7 @@ export default function (pi: ExtensionAPI) {
 				content: [
 					{
 						type: "text",
-						text: `Not complete (attempt ${attempts} of ${config.verify.max_attempts}).\n\n${verdict.reason}\n\nAddress exactly what is missing, then call todo_complete again.`,
+						text: `Not complete (attempt ${attempts} of ${config.verify.max_attempts}).\n\n${verdict.reason}\n\nAddress exactly what is missing, then call build_complete again.`,
 					},
 				],
 				details: { taskId: task.id, verdict, attempts },
@@ -650,8 +650,8 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	/**
-	 * The queue was write-only before this: todo_add, todo_block and
-	 * todo_complete, with no way to look at anything. A worker that wants to know
+	 * The queue was write-only before this: build_add, build_block and
+	 * build_complete, with no way to look at anything. A worker that wants to know
 	 * whether a neighbouring task already covers something therefore reaches for
 	 * the file — observed in the wild as `awk '/id = "eq.add-system/...' build-queue.toml`
 	 * — which costs tokens to compose, tokens to read back, and lands whole
@@ -671,11 +671,11 @@ export default function (pi: ExtensionAPI) {
 	 * is a rule that breaks exactly when it matters.
 	 */
 	pi.registerTool({
-		name: "todo_read",
+		name: "build_read",
 		label: "Read Queue",
 		description:
-			"Look at the assigned task, or list its parent, children or siblings. Relations return titles and status only. Use it to orient, or to check for a duplicate before todo_add.",
-		promptSnippet: "Use todo_read to see the assigned task or list neighbouring tasks; never read build-queue.toml directly.",
+			"Look at the assigned task, or list its parent, children or siblings. Relations return titles and status only. Use it to orient, or to check for a duplicate before build_add.",
+		promptSnippet: "Use build_read to see the assigned task or list neighbouring tasks; never read build-queue.toml directly.",
 		parameters: Type.Object({
 			relation: Type.Optional(
 				Type.Union(
@@ -730,7 +730,7 @@ export default function (pi: ExtensionAPI) {
 
 			// A breakdown may legally produce dozens of children; one tool call must
 			// not be able to spend the whole window on them.
-			const shown = rows.slice(0, TODO_READ_MAX_ROWS);
+			const shown = rows.slice(0, BUILD_READ_MAX_ROWS);
 			const lines = shown.map(
 				(row) => `${row.id} [${levelOf(row) === "plan" ? "plan" : kindOf(row)}] ${row.status} — ${row.title}`,
 			);
@@ -749,11 +749,11 @@ export default function (pi: ExtensionAPI) {
 	 * and acts are ordered ahead of plans so every round lands work promptly.
 	 */
 	pi.registerTool({
-		name: "todo_add",
+		name: "build_add",
 		label: "Add Task",
 		description:
 			"Add one of this planning round's next steps. Call once per item, the moment you decide it. Only use this while working a plan.",
-		promptSnippet: "While planning, write each next step down with todo_add as you decide it.",
+		promptSnippet: "While planning, write each next step down with build_add as you decide it.",
 		parameters: Type.Object({
 			title: Type.String({ description: "One line naming the work. Must stand on its own." }),
 			detail: Type.String({
@@ -796,7 +796,7 @@ export default function (pi: ExtensionAPI) {
 					content: [
 						{
 							type: "text",
-							text: `${parent.id} is an act, not a plan. Do it rather than splitting it. If it is genuinely too large, call todo_block and say so.`,
+							text: `${parent.id} is an act, not a plan. Do it rather than splitting it. If it is genuinely too large, call build_block and say so.`,
 						},
 					],
 					details: {},
@@ -825,7 +825,7 @@ export default function (pi: ExtensionAPI) {
 					content: [
 						{
 							type: "text",
-							text: `This round already has ${roundSoFar} item(s), which is the cap. Stop here and call todo_complete — you will be asked again once these are done.`,
+							text: `This round already has ${roundSoFar} item(s), which is the cap. Stop here and call build_complete — you will be asked again once these are done.`,
 						},
 					],
 					details: {},
@@ -883,7 +883,7 @@ export default function (pi: ExtensionAPI) {
 			if (echo) {
 				notes.push(
 					`Note that ${echo.task.id} (${echo.task.status}) is already titled "${echo.task.title}". ` +
-						`If that is this same work, call todo_read children and drop one of them from your plan.`,
+						`If that is this same work, call build_read children and drop one of them from your plan.`,
 				);
 			}
 			return {
@@ -901,11 +901,11 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerTool({
-		name: "todo_block",
+		name: "build_block",
 		label: "Block Task",
 		description:
 			"Declare the assigned task impossible as written — missing information, a broken precondition, or a contradiction. This halts the loop for a human.",
-		promptSnippet: "Call todo_block if the assigned task cannot be done as written.",
+		promptSnippet: "Call build_block if the assigned task cannot be done as written.",
 		parameters: Type.Object({
 			reason: Type.String({ description: "What makes this task impossible as written." }),
 		}),
@@ -1062,12 +1062,12 @@ export default function (pi: ExtensionAPI) {
 		if (budget <= 0) return;
 		const task = activeTask(store);
 		if (!task || assignmentFor(task) !== "plan") return;
-		if (toolName.startsWith("todo_")) return;
+		if (toolName.startsWith("build_")) return;
 
 		if (looks.taskId !== task.id) looks = { taskId: task.id, count: 0 };
 		looks.count += 1;
 		if (looks.count < budget) return;
-		return `[Looking budget spent — ${looks.count} of ${budget} inspection calls this round. Stop looking. Anything you still do not know is a research act: add it with todo_add, in one line, and move on to writing this round's items.]`;
+		return `[Looking budget spent — ${looks.count} of ${budget} inspection calls this round. Stop looking. Anything you still do not know is a research act: add it with build_add, in one line, and move on to writing this round's items.]`;
 	};
 
 	/**
@@ -1126,7 +1126,7 @@ export default function (pi: ExtensionAPI) {
 		const summary = [
 			"# Task state carried across compaction",
 			`task:          ${task.id} [${planning ? "plan" : kindOf(task)}]: ${task.title}`,
-			planning ? "job:           decide this round's next steps and add them with todo_add. Write no code." : "",
+			planning ? "job:           decide this round's next steps and add them with build_add. Write no code." : "",
 			task.detail ? `detail:        ${task.detail.trim().replace(/\n/g, "\n               ")}` : "",
 			`attempt:       ${task.attempts + 1} of ${config.verify.max_attempts}`,
 			planning
@@ -1139,8 +1139,8 @@ export default function (pi: ExtensionAPI) {
 			`last_failure:  ${store.run.last_failure || "(none)"}`,
 			"",
 			planning
-				? "Do not re-add items that are already listed above. Finish by calling todo_complete."
-				: "Finish by calling todo_complete. Re-read any file you need; the exploration that got you here is gone.",
+				? "Do not re-add items that are already listed above. Finish by calling build_complete."
+				: "Finish by calling build_complete. Re-read any file you need; the exploration that got you here is gone.",
 		]
 			.filter(Boolean)
 			.join("\n");
@@ -1156,7 +1156,7 @@ export default function (pi: ExtensionAPI) {
 
 	/**
 	 * Never infer completion from "the agent stopped talking". A run that ends
-	 * without todo_complete is a failure, not an advance.
+	 * without build_complete is a failure, not an advance.
 	 */
 	pi.on("agent_settled", async (_event, ctx) => {
 		init(ctx);
@@ -1165,7 +1165,7 @@ export default function (pi: ExtensionAPI) {
 		// process exits. Reading that as a silent stop halts the whole queue on
 		// a task that was in fact finished and is about to be verified. The
 		// driver needs no help here: it verifies the diff whether or not
-		// todo_complete was ever called.
+		// build_complete was ever called.
 		if (shellDriven) return;
 		if (!sawAgentStart) return;
 
@@ -1174,7 +1174,7 @@ export default function (pi: ExtensionAPI) {
 		const task = activeTask(store);
 		if (!task) return;
 
-		const note = "Run ended without calling todo_complete.";
+		const note = "Run ended without calling build_complete.";
 		if (config.loop.on_silent_stop === "retry") {
 			const attempts = recordFailure(store, task, note);
 			if (attempts >= config.verify.max_attempts) {
@@ -1185,12 +1185,12 @@ export default function (pi: ExtensionAPI) {
 			}
 			write(store);
 			say(ctx, `${task.id} stopped without completing; retrying (attempt ${attempts + 1}).`, "warning");
-			pi.sendUserMessage("/todo-advance", { deliverAs: "followUp", expandPromptTemplates: true });
+			pi.sendUserMessage("/build-advance", { deliverAs: "followUp", expandPromptTemplates: true });
 			return;
 		}
 
 		store.run.running = false;
 		write(store);
-		say(ctx, `Loop halted: ${task.id} ended without calling todo_complete.`, "error");
+		say(ctx, `Build halted: ${task.id} ended without calling build_complete.`, "error");
 	});
 }

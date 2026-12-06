@@ -24,13 +24,13 @@ test("includes ancestors so a leaf is not a non sequitur", () => {
 
 test("tool mode requires the completion tool", () => {
 	const prompt = renderActPrompt(store, task, { mode: "tool" });
-	assert.match(prompt, /todo_complete/);
-	assert.match(prompt, /todo_block/);
+	assert.match(prompt, /build_complete/);
+	assert.match(prompt, /build_block/);
 });
 
 test("standalone mode asks for a summary instead", () => {
 	const prompt = renderActPrompt(store, task, { mode: "standalone" });
-	assert.doesNotMatch(prompt, /todo_complete/);
+	assert.doesNotMatch(prompt, /build_complete/);
 	assert.match(prompt, /BLOCKED:/);
 });
 
@@ -83,7 +83,7 @@ const PLAN_OPTS = { mode: "tool" as const, maxFiles: 5, maxChildren: 5, research
 test("a plan gets the planning prompt, not the act prompt", () => {
 	const prompt = renderAssignmentPrompt(plan, plan.tasks[0], PLAN_OPTS);
 	assert.match(prompt, /You are \*\*not\*\* implementing this/);
-	assert.match(prompt, /todo_add/);
+	assert.match(prompt, /build_add/);
 	// The instruction has a mechanical check behind it, and says so.
 	assert.match(prompt, /rejected automatically if the working tree changes/);
 });
@@ -252,7 +252,7 @@ test("the standalone planning prompt gives the CLI form instead of the tool", ()
 	assert.match(prompt, /build add <id>/);
 	assert.match(prompt, /--parent auth/);
 	assert.match(prompt, /--kind <code\|docs\|research>/);
-	assert.doesNotMatch(prompt, /todo_add/);
+	assert.doesNotMatch(prompt, /build_add/);
 });
 
 test("the pinned plan reminds the worker it is not writing code", () => {
@@ -452,14 +452,14 @@ test("both prompts say the run is unattended and offer a recorded substitution",
 		assert.match(prompt, /Impossible is a high bar/);
 		assert.match(prompt, /not grounds for substituting something easier/);
 		// Blocking stays the last resort, named in the mode's own vocabulary.
-		assert.match(prompt, /`todo_block` is for when there is no workable substitute/);
+		assert.match(prompt, /`build_block` is for when there is no workable substitute/);
 	}
 });
 
 test("the unattended rule speaks the standalone driver's vocabulary", () => {
 	const prompt = renderAssignmentPrompt(plan, plan.tasks[0], { ...PLAN_OPTS, mode: "standalone" });
 	assert.match(prompt, /`BLOCKED:` is for when there is no workable substitute/);
-	assert.doesNotMatch(prompt, /`todo_block` is for when there is no workable/);
+	assert.doesNotMatch(prompt, /`build_block` is for when there is no workable/);
 	// No memory file configured, so the substitution is recorded in the summary.
 	assert.match(prompt, /say so plainly in your summary/);
 	assert.doesNotMatch(prompt, /Where something turns out to be impossible as written[^]*?write it into/);

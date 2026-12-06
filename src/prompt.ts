@@ -31,7 +31,7 @@ export function ancestryOf(store: Store, task: Task): string[] {
 }
 
 export interface PromptOptions {
-	/** "tool" expects the worker to call todo_complete; "standalone" is the one-shot shell driver. */
+	/** "tool" expects the worker to call build_complete; "standalone" is the one-shot shell driver. */
 	mode: "tool" | "standalone";
 	lastFailure?: string;
 	/** Every rejection so far, oldest first. Preferred over lastFailure when present. */
@@ -176,12 +176,12 @@ function progressRule(budget: number, memoryFile?: string): string {
  * standalone branch was still missing the "smaller than it looked" warning the
  * tool branch carried, and every prompt change had to be written twice —
  * which is how the worker went on being taught `build add` after the extension
- * had long since registered `todo_add`.
+ * had long since registered `build_add`.
  */
 interface DriverVocabulary {
 	/** The refusal affordance, bare — for prose that names it. */
 	block: string;
-	/** The refusal instruction as a verb phrase: "call `todo_block`" / "say `BLOCKED:`". */
+	/** The refusal instruction as a verb phrase: "call `build_block`" / "say `BLOCKED:`". */
 	blockVerb: string;
 	/** Where an item's context goes: `detail` the field or `--detail` the flag. */
 	detailField: string;
@@ -197,15 +197,15 @@ interface DriverVocabulary {
 
 const DRIVER_VOCABULARY: Record<"tool" | "standalone", DriverVocabulary> = {
 	tool: {
-		block: "`todo_block`",
-		blockVerb: "call `todo_block`",
+		block: "`build_block`",
+		blockVerb: "call `build_block`",
 		detailField: "`detail`",
 		howToAdd: () =>
-			"Call `todo_add` once per item — `title`, `detail`, `level` (`act` or `plan`), and `kind` for an act. The parent is set for you.",
-		finishPlan: "When this round's items are written, call `todo_complete` with a one-line summary of what you decided and why.",
+			"Call `build_add` once per item — `title`, `detail`, `level` (`act` or `plan`), and `kind` for an act. The parent is set for you.",
+		finishPlan: "When this round's items are written, call `build_complete` with a one-line summary of what you decided and why.",
 		finishAct:
-			"When the task is genuinely done, call `todo_complete` with a one-line summary. That call is the only way to finish — stopping without it halts the loop.",
-		actBlocked: "If the task cannot be done as written, call `todo_block` with the reason instead of guessing.",
+			"When the task is genuinely done, call `build_complete` with a one-line summary. That call is the only way to finish — stopping without it halts the loop.",
+		actBlocked: "If the task cannot be done as written, call `build_block` with the reason instead of guessing.",
 	},
 	standalone: {
 		block: "`BLOCKED:`",
@@ -662,7 +662,7 @@ export function renderActPrompt(store: Store, task: Task, options: PromptOptions
 		// answers the question it was actually asking — is this mine or the next
 		// task's — and removes the motive.
 		//
-		// Telling it not to read the file lives on todo_read's promptSnippet, not
+		// Telling it not to read the file lives on build_read's promptSnippet, not
 		// here. The snippet is attached to the affordance and costs one line; this
 		// block is rendered per task and would repeat the same sentence forever.
 		parts.push(
@@ -706,11 +706,11 @@ export function renderPinnedTask(store: Store, task: Task, lastFailure: string):
 		// The one thing a planner must not drift on: it is writing queue entries,
 		// not code, and the diff check will reject it if it does.
 		planning
-			? "You are deciding the next few steps, not implementing them. Add them with todo_add. Write no code — a non-empty diff rejects the round."
+			? "You are deciding the next few steps, not implementing them. Add them with build_add. Write no code — a non-empty diff rejects the round."
 			: "",
 		lastFailure ? `\nMost recent verification failure:\n${lastFailure.trim()}` : "",
 		"",
-		"Finish by calling todo_complete. Stopping without it halts the loop.",
+		"Finish by calling build_complete. Stopping without it halts the loop.",
 	];
 	return lines.filter(Boolean).join("\n");
 }

@@ -188,7 +188,7 @@ export const DUPLICATE_TITLE_SIMILARITY = 0.75;
  *
  * This exists because of run 13: iterations 25, 26 and 27 spent four and a
  * half hours on the same dead end, because a retry has no memory of the last
- * one and the queue happily held three near-identical rows. todo_add cannot
+ * one and the queue happily held three near-identical rows. build_add cannot
  * refuse — sometimes two similar steps really are two steps — but a round that
  * is about to queue its own previous attempt for the third time should at
  * least be told so while it can still act on it.

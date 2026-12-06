@@ -1245,7 +1245,7 @@ export function statusRows(store: Store, options: TreeOptions = {}): StatusRow[]
 	return rows;
 }
 
-/** Indented one-line-per-task view for `build status` and the /todo-status command. */
+/** Indented one-line-per-task view for `build status` and the /build-status command. */
 export function renderTree(store: Store, options: TreeOptions = {}): string {
 	const marks: Record<TaskStatus, string> = { todo: "○", doing: "◐", done: "✓", blocked: "✗" };
 	return statusRows(store, options)

@@ -3,7 +3,7 @@
 
 [models]
 # The worker, as "provider/model". Only the shell driver reads this — in-session
-# the loop uses whatever model the pi session is already on, and /todo-run says
+# the loop uses whatever model the pi session is already on, and /build-run says
 # so when the two disagree.
 #
 # `build --provider <name>` and `build --model <id>` override this for one run, so
@@ -95,7 +95,7 @@ checkpoint = "require-clean"
 # BUILD_FILE override it.
 queue = ""
 commit_prefix = "build"
-# A run that ends without calling todo_complete never advances the queue.
+# A run that ends without calling build_complete never advances the queue.
 # halt: stop and wait for a human. retry: re-issue the task in a fresh session,
 # still bounded by verify.max_attempts.
 on_silent_stop = "halt"

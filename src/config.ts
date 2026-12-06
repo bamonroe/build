@@ -201,7 +201,7 @@ export interface Config {
 		 */
 		queue: string;
 		commit_prefix: string;
-		/** What to do when a run ends without the worker calling todo_complete. */
+		/** What to do when a run ends without the worker calling build_complete. */
 		on_silent_stop: "halt" | "retry";
 	};
 	plan: {

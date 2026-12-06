@@ -1,7 +1,7 @@
 /**
  * Where the loop's own bookkeeping goes when it does not belong on the task.
  *
- * A project's todo CLI owns the shape of its task file: the one this was built
+ * A project's todo skill CLI owns the shape of its task file: the one this was built
  * against writes a fixed field list and drops anything it does not recognise, so
  * an `attempts` counter written onto a task survives exactly until that CLI next
  * touches the file. Storing it there would be a data race with a second program
@@ -64,7 +64,7 @@ const HEADER =
 	"# Build bookkeeping. Generated — the queue beside it is the source of truth.\n" +
 	"#\n" +
 	"# Attempts, timings and verdicts live here rather than on the tasks because the\n" +
-	"# task file belongs to the project's own todo CLI, which rewrites it from a\n" +
+	"# task file belongs to the project's own todo skill CLI, which rewrites it from a\n" +
 	"# fixed field list. Delete this file to forget every attempt count; nothing\n" +
 	"# about the work itself is recorded here.";
 

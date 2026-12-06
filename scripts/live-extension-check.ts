@@ -4,11 +4,11 @@
  *
  * The unit tests run the extension against a stand-in for the ExtensionAPI,
  * which proves the wiring but not that pi agrees with it — in particular that
- * newSession works from a command, that the queued /todo-advance is dispatched,
+ * newSession works from a command, that the queued /build-advance is dispatched,
  * and that the tools are visible to the model at all.
  *
  * The queue is deliberately mixed: a plain act first, then a plan. That covers
- * both assignment kinds and, more to the point, exercises todo_add against a
+ * both assignment kinds and, more to the point, exercises build_add against a
  * real model — the fake API will happily accept a round no local model would
  * actually produce. The children it invents are printed at the end, because
  * whether a small model decomposes *well* is a judgement only a human can make.
@@ -135,8 +135,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Give pi a moment to load the extension before issuing the command.
 await sleep(3000);
-console.log("→ /todo-run");
-send({ id: "run", type: "prompt", message: "/todo-run" });
+console.log("→ /build-run");
+send({ id: "run", type: "prompt", message: "/build-run" });
 
 const deadline = Date.now() + timeoutMs;
 let outcome = "timed out";
@@ -191,7 +191,7 @@ else console.log(`\nkept ${repo}`);
 
 // More than one task means the automatic advance — a tool queueing a command
 // that replaces the session — is exercised for real, not just the first kickoff.
-// A non-empty round means todo_add reached the model and the mechanical gate
+// A non-empty round means build_add reached the model and the mechanical gate
 // accepted what came back.
 const passed =
 	outcome === "done" && created.length === 3 && spawned.length > 0 && extensionErrors.length === 0;
