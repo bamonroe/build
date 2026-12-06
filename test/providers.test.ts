@@ -64,7 +64,7 @@ test("an opencode reference resolves to zen with the key from the environment", 
 test("opencode-go carries the session header it refuses requests without", () => {
 	const endpoint = withEnv({ OPENCODE_API_KEY: "sk-test" }, () => endpointFor("opencode-go/qwen3.8-flash", config));
 	assert.equal(endpoint.baseUrl, "https://opencode.ai/zen/go/v1");
-	assert.match(endpoint.headers?.["x-opencode-session"] ?? "", /^todoloop-/);
+	assert.match(endpoint.headers?.["x-opencode-session"] ?? "", /^build-/);
 });
 
 test("a missing key is reported as a problem rather than thrown", () => {
@@ -124,12 +124,12 @@ test("the completer authenticates and passes provider headers through", async ()
 		baseUrl: url,
 		model: "qwen3.8-flash",
 		apiKey: "sk-test",
-		headers: { "x-opencode-session": "todoloop-abc" },
+		headers: { "x-opencode-session": "build-abc" },
 		maxTokens: 4096,
 	});
 	assert.equal(await complete({ system: "s", user: "u" }), '{"pass": true, "reason": "ok"}');
 	assert.equal(seen.auth, "Bearer sk-test");
-	assert.equal(seen.session, "todoloop-abc");
+	assert.equal(seen.session, "build-abc");
 	assert.equal(seen.body?.max_tokens, 4096);
 	assert.equal(seen.body?.temperature, 0);
 	await server.close();

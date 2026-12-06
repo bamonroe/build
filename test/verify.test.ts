@@ -81,7 +81,7 @@ test("a truncation marker reports how many bytes went missing, not just the budg
 	const text = "x".repeat(5000);
 
 	const head = truncateHead(text, 1000);
-	assert.match(head, /truncated by todo-loop/);
+	assert.match(head, /truncated by the build harness/);
 	// The number that matters is what is absent, which the old marker never said.
 	assert.match(head, /showing the first 1000 of 5000 bytes/);
 	assert.match(head, /4000 bytes \(80%\) were dropped/);
@@ -122,6 +122,6 @@ test("the marker says the cut was the harness's, so a judge does not read it as 
 });
 
 test("the verifier is told a truncation marker is never on its own a reason to fail", () => {
-	assert.match(VERIFIER_SYSTEM_PROMPT, /truncated by todo-loop/);
+	assert.match(VERIFIER_SYSTEM_PROMPT, /truncated by the build harness/);
 	assert.match(VERIFIER_SYSTEM_PROMPT, /never by itself a reason to fail/);
 });

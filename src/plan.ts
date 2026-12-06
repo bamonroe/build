@@ -46,7 +46,7 @@ export interface PlanVerdict extends Verdict {
  * Check a planning round against the store and the diff.
  *
  * `changedFiles` is the round's diff with the queue excluded, so a round that
- * only rewrote todo.toml arrives here as an empty list.
+ * only rewrote build-queue.toml arrives here as an empty list.
  */
 export function checkPlanRound(store: Store, task: Task, changedFiles: string[], config: Config): PlanVerdict {
 	const added = unfinishedChildren(task.id, store.tasks);

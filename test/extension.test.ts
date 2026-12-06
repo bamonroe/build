@@ -1,7 +1,7 @@
 /**
  * Drives the extension against a fake pi API. Covers the wiring that only shows
  * up at runtime: which hook fires when, what a tool returns, and what ends up in
- * todo.toml afterwards.
+ * build-queue.toml afterwards.
  */
 
 import { DEFAULT_CONFIG } from "../src/config.ts";
@@ -52,7 +52,7 @@ tool_output_max_bytes = 64
 `;
 
 const QUEUE = `
-[loop]
+[run]
 running = false
 current = ""
 iterations = 0
@@ -72,15 +72,15 @@ attempts = 0
 `;
 
 function build(): Harness {
-	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-ext-"));
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-ext-"));
 	execFileSync("git", ["init", "-q"], { cwd: repo });
 	execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: repo });
 	execFileSync("git", ["config", "user.name", "T"], { cwd: repo });
 	fs.writeFileSync(path.join(repo, "README.md"), "scratch\n");
 	execFileSync("git", ["add", "-A"], { cwd: repo });
 	execFileSync("git", ["commit", "-qm", "initial"], { cwd: repo });
-	fs.writeFileSync(path.join(repo, "todoloop.toml"), CONFIG);
-	fs.writeFileSync(path.join(repo, "todo.toml"), QUEUE);
+	fs.writeFileSync(path.join(repo, "build.toml"), CONFIG);
+	fs.writeFileSync(path.join(repo, "build-queue.toml"), QUEUE);
 
 	const harness = {
 		repo,
@@ -149,7 +149,7 @@ function build(): Harness {
 }
 
 let h: Harness;
-const store = () => loadStore(path.join(h.repo, "todo.toml"));
+const store = () => loadStore(path.join(h.repo, "build-queue.toml"));
 const run = (name: string, args = "") => h.commands.get(name)!(args, h.commandCtx);
 const call = (name: string, params: Record<string, unknown>) =>
 	h.tools.get(name)!.execute("id" as never, params as never, undefined as never, undefined as never, h.ctx as never);
@@ -173,8 +173,8 @@ test("registers the documented commands and tools", () => {
 test("todo-run claims the first leaf and kicks off a fresh session", async () => {
 	await run("todo-run");
 	const current = store();
-	assert.equal(current.loop.running, true);
-	assert.equal(current.loop.current, "greet");
+	assert.equal(current.run.running, true);
+	assert.equal(current.run.current, "greet");
 	assert.equal(current.tasks[0].status, "doing");
 	assert.equal(h.newSessions.length, 1);
 	assert.match(h.newSessions[0], /Add a greet function/);
@@ -186,7 +186,7 @@ test("a worker model the session is not on is called out at the start of the run
 	// model the session already has. Silence here means discovering overnight
 	// that the queue ran on something else entirely.
 	fs.writeFileSync(
-		path.join(h.repo, "todoloop.toml"),
+		path.join(h.repo, "build.toml"),
 		CONFIG.replace('worker = "inherit"', 'worker = "openai-codex/gpt-5.6-terra"'),
 	);
 	await run("todo-run");
@@ -199,7 +199,7 @@ test("a worker model the session is not on is called out at the start of the run
 });
 
 test("a worker model matching the session's is left unmentioned", async () => {
-	fs.writeFileSync(path.join(h.repo, "todoloop.toml"), CONFIG.replace('worker = "inherit"', 'worker = "ollama/fake-worker"'));
+	fs.writeFileSync(path.join(h.repo, "build.toml"), CONFIG.replace('worker = "inherit"', 'worker = "ollama/fake-worker"'));
 	await run("todo-run");
 	assert.equal(
 		h.notifications.find((message) => message.includes("models.worker")),
@@ -224,7 +224,7 @@ test("a passing verdict closes the task and queues the advance", async () => {
 	const current = store();
 	assert.equal(current.tasks[0].status, "done");
 	assert.equal(current.tasks[0].summary, "added greet.ts");
-	assert.equal(current.loop.current, "");
+	assert.equal(current.run.current, "");
 	assert.deepEqual(h.sent, [{ text: "/todo-advance", options: { deliverAs: "followUp", expandPromptTemplates: true } }]);
 });
 
@@ -241,7 +241,7 @@ test("a rejection resumes the worker instead of ending the turn", async () => {
 	const current = store();
 	assert.equal(current.tasks[0].status, "doing");
 	assert.equal(current.tasks[0].attempts, 1);
-	assert.equal(current.loop.last_failure, "greet.ts does not export greet");
+	assert.equal(current.run.last_failure, "greet.ts does not export greet");
 	assert.equal(h.sent.length, 0);
 });
 
@@ -256,7 +256,7 @@ test("three rejections block the task and stop the loop", async () => {
 	assert.equal(result.terminate, true);
 	const current = store();
 	assert.equal(current.tasks[0].status, "blocked");
-	assert.equal(current.loop.running, false);
+	assert.equal(current.run.running, false);
 	assert.match(current.tasks[0].reason ?? "", /Blocked after 3 attempts/);
 });
 
@@ -275,7 +275,7 @@ test("todo_block halts immediately", async () => {
 	assert.equal(result.terminate, true);
 	const current = store();
 	assert.equal(current.tasks[0].status, "blocked");
-	assert.equal(current.loop.running, false);
+	assert.equal(current.run.running, false);
 });
 
 test("a run that ends without todo_complete halts rather than advancing", async () => {
@@ -284,7 +284,7 @@ test("a run that ends without todo_complete halts rather than advancing", async 
 	await h.emit("agent_settled", {});
 
 	const current = store();
-	assert.equal(current.loop.running, false);
+	assert.equal(current.run.running, false);
 	assert.equal(current.tasks[0].status, "doing");
 	assert.match(h.notifications.join("\n"), /ended without calling todo_complete/);
 });
@@ -349,7 +349,7 @@ test("old thinking is cut to its tail, recent thinking is left whole", async () 
 
 test("thinking_keep_bytes = 0 drops old reasoning without emptying the block", async () => {
 	fs.writeFileSync(
-		path.join(h.repo, "todoloop.toml"),
+		path.join(h.repo, "build.toml"),
 		CONFIG.replace("tool_output_max_bytes = 64", "tool_output_max_bytes = 64\nthinking_keep_bytes = 0"),
 	);
 	await run("todo-run");
@@ -457,7 +457,7 @@ test("todo-stop leaves progress in place", async () => {
 	await run("todo-run");
 	await run("todo-stop");
 	const current = store();
-	assert.equal(current.loop.running, false);
+	assert.equal(current.run.running, false);
 	assert.equal(current.tasks[0].status, "doing");
 });
 
@@ -468,7 +468,7 @@ test("todo-advance moves to the next task in a fresh session", async () => {
 	await run("todo-advance");
 
 	const current = store();
-	assert.equal(current.loop.current, "farewell");
+	assert.equal(current.run.current, "farewell");
 	assert.equal(h.newSessions.length, 2);
 	assert.match(h.newSessions[1], /Add a farewell function/);
 });
@@ -482,7 +482,7 @@ test("the loop reports an empty queue instead of spinning", async () => {
 	await call("todo_complete", { summary: "two" });
 	await run("todo-advance");
 
-	assert.equal(store().loop.running, false);
+	assert.equal(store().run.running, false);
 	assert.match(h.notifications.join("\n"), /Queue empty/);
 });
 
@@ -491,9 +491,9 @@ test("the loop reports an empty queue instead of spinning", async () => {
 /** Rebuild the harness with an epic at the head of the queue. */
 function withEpic(overrides = ""): void {
 	fs.writeFileSync(
-		path.join(h.repo, "todo.toml"),
+		path.join(h.repo, "build-queue.toml"),
 		`
-[loop]
+[run]
 running = false
 current = ""
 iterations = 0
@@ -506,7 +506,7 @@ status = "todo"
 attempts = 0
 `,
 	);
-	if (overrides) fs.writeFileSync(path.join(h.repo, "todoloop.toml"), CONFIG + overrides);
+	if (overrides) fs.writeFileSync(path.join(h.repo, "build.toml"), CONFIG + overrides);
 }
 
 test("a plan with no round yet is handed out as planning, not as work", async () => {
@@ -557,7 +557,7 @@ test("an item resembling a finished sibling is flagged too", async () => {
 	await call("todo_add", { title: "Rotate the signing secrets", detail: "src/keys.ts" });
 	const tasks = store();
 	tasks.tasks[1].status = "done";
-	saveStore(path.join(h.repo, "todo.toml"), tasks);
+	saveStore(path.join(h.repo, "build-queue.toml"), tasks);
 
 	const again = await call("todo_add", { title: "Rotate the signing secrets now", detail: "src/keys.ts" });
 	assert.match(JSON.stringify(again.content), /\(done\) is already titled/);
@@ -647,7 +647,7 @@ test("compaction inside a task flags it as too coarse", async () => {
 });
 
 test("with on_overflow = promote, an oversized failure becomes a plan", async () => {
-	fs.writeFileSync(path.join(h.repo, "todoloop.toml"), `${CONFIG}\n[atomic]\non_overflow = "promote"\nmax_files = 5\n`);
+	fs.writeFileSync(path.join(h.repo, "build.toml"), `${CONFIG}\n[atomic]\non_overflow = "promote"\nmax_files = 5\n`);
 	await run("todo-run");
 	writeWork();
 	await h.emit("session_before_compact", { preparation: { firstKeptEntryId: "e1", tokensBefore: 9000 } });
@@ -714,7 +714,7 @@ test("writing items down is never charged against the looking budget", async () 
 	await run("todo-run");
 	for (let i = 0; i < 8; i++) {
 		const out = await h.emit("tool_result", { toolName: "todo_add", content: [{ type: "text", text: "Added" }] });
-		assert.equal(out, undefined, "todo tools must stay free");
+		assert.equal(out, undefined, "build tools must stay free");
 	}
 });
 
@@ -727,13 +727,13 @@ test("an act may read the repository without being metered", async () => {
 });
 
 test("under the shell driver the session defers completion instead of doing it twice", async () => {
-	// `todo run` and bin/todo-loop.sh verify, commit and advance in the driver
+	// `build run` and bin/build-loop.sh verify, commit and advance in the driver
 	// process. Both sides read the same loop.running flag, so without the
-	// TODOLOOP_DRIVER signal the session repeats all three: two verifier calls
+	// BUILD_DRIVER signal the session repeats all three: two verifier calls
 	// per task, two commits, and then /todo-advance trying to replace a print
 	// mode session that is already exiting.
-	const saved = process.env.TODOLOOP_DRIVER;
-	process.env.TODOLOOP_DRIVER = "shell";
+	const saved = process.env.BUILD_DRIVER;
+	process.env.BUILD_DRIVER = "shell";
 	try {
 		const shell = build();
 		await shell.commands.get("todo-run")!("", shell.commandCtx);
@@ -747,7 +747,7 @@ test("under the shell driver the session defers completion instead of doing it t
 		assert.equal((result.details as { deferred?: boolean }).deferred, true);
 
 		// The driver rules on it, so the session must not have closed it here.
-		const current = loadStore(path.join(shell.repo, "todo.toml"));
+		const current = loadStore(path.join(shell.repo, "build-queue.toml"));
 		assert.equal(current.tasks[0].status, "doing");
 		// No advance queued: there is no session for the driver's successor to replace.
 		assert.deepEqual(shell.sent.filter((m) => m.text === "/todo-advance"), []);
@@ -759,7 +759,7 @@ test("under the shell driver the session defers completion instead of doing it t
 			await (handler as (e: unknown, c: unknown) => Promise<void>)({}, shell.ctx);
 		const settled = shell.events.get("agent_settled") ?? [];
 		for (const handler of settled) await (handler as (e: unknown, c: unknown) => Promise<void>)({}, shell.ctx);
-		assert.equal(loadStore(path.join(shell.repo, "todo.toml")).loop.running, true);
+		assert.equal(loadStore(path.join(shell.repo, "build-queue.toml")).run.running, true);
 
 		// /todo-advance must be inert here: replacing the session is the driver's
 		// job, done by starting a new process.
@@ -767,8 +767,8 @@ test("under the shell driver the session defers completion instead of doing it t
 		await shell.commands.get("todo-advance")!("", shell.commandCtx);
 		assert.equal(shell.newSessions.length, before);
 	} finally {
-		if (saved === undefined) delete process.env.TODOLOOP_DRIVER;
-		else process.env.TODOLOOP_DRIVER = saved;
+		if (saved === undefined) delete process.env.BUILD_DRIVER;
+		else process.env.BUILD_DRIVER = saved;
 	}
 });
 
@@ -782,7 +782,7 @@ const readTool = async (params: Record<string, unknown>) =>
 
 /**
  * The queue used to be write-only, so a worker that wanted to know what a
- * neighbouring task covered read todo.toml with awk. These pin the two bounds
+ * neighbouring task covered read build-queue.toml with awk. These pin the two bounds
  * that make the sanctioned route cheaper than that one.
  */
 test("todo_read returns the assigned task in full", async () => {
@@ -818,7 +818,7 @@ test("todo_read caps a long relation", async () => {
 	await run("todo-run");
 	// Twenty siblings: more than one call should be able to spend the worker's
 	// window on, however they got there.
-	const file = path.join(h.repo, "todo.toml");
+	const file = path.join(h.repo, "build-queue.toml");
 	const current = loadStore(file);
 	for (let i = 0; i < 20; i++) {
 		current.tasks.push({
@@ -849,11 +849,11 @@ test("a named tool's result is recorded for the verifier; an unnamed one is not"
 	// inside a session it never sees, so without this an install can only be
 	// claimed, never shown.
 	fs.writeFileSync(
-		path.join(h.repo, "todoloop.toml"),
+		path.join(h.repo, "build.toml"),
 		CONFIG.replace("max_attempts = 3", 'max_attempts = 3\nevidence_tools = ["android_install"]'),
 	);
 	const file = path.join(h.repo, "..", `evidence-${process.pid}-${Date.now()}.md`);
-	process.env.TODOLOOP_EVIDENCE_FILE = file;
+	process.env.BUILD_EVIDENCE_FILE = file;
 	try {
 		await run("todo-run");
 		await h.emit("tool_result", { toolName: "android_install", content: [{ type: "text", text: "Installed app-debug.apk." }] });
@@ -873,20 +873,20 @@ test("a named tool's result is recorded for the verifier; an unnamed one is not"
 		const big = fs.readFileSync(file, "utf8");
 		assert.match(big, /showing the last 3000 of 20000 bytes/);
 	} finally {
-		delete process.env.TODOLOOP_EVIDENCE_FILE;
+		delete process.env.BUILD_EVIDENCE_FILE;
 		fs.rmSync(file, { force: true });
 	}
 });
 
 test("nothing is recorded when no tool is named", async () => {
 	const file = path.join(h.repo, "..", `evidence-none-${process.pid}-${Date.now()}.md`);
-	process.env.TODOLOOP_EVIDENCE_FILE = file;
+	process.env.BUILD_EVIDENCE_FILE = file;
 	try {
 		await run("todo-run");
 		await h.emit("tool_result", { toolName: "android_install", content: [{ type: "text", text: "Installed app-debug.apk." }] });
 		assert.equal(fs.existsSync(file), false, "an empty allowlist writes no file at all");
 	} finally {
-		delete process.env.TODOLOOP_EVIDENCE_FILE;
+		delete process.env.BUILD_EVIDENCE_FILE;
 		fs.rmSync(file, { force: true });
 	}
 });

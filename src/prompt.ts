@@ -175,7 +175,7 @@ function progressRule(budget: number, memoryFile?: string): string {
  * The two hand-maintained copies this table replaced had already drifted: the
  * standalone branch was still missing the "smaller than it looked" warning the
  * tool branch carried, and every prompt change had to be written twice —
- * which is how the worker went on being taught `todo add` after the extension
+ * which is how the worker went on being taught `build add` after the extension
  * had long since registered `todo_add`.
  */
 interface DriverVocabulary {
@@ -216,7 +216,7 @@ const DRIVER_VOCABULARY: Record<"tool" | "standalone", DriverVocabulary> = {
 				"Run, once per item:",
 				"",
 				"```",
-				`todo add <id> "<title>" --parent ${parentId} --level <act|plan> --kind <code|docs|research> --detail "<everything the worker needs>"`,
+				`build add <id> "<title>" --parent ${parentId} --level <act|plan> --kind <code|docs|research> --detail "<everything the worker needs>"`,
 				"```",
 			].join("\n"),
 		finishPlan: "When this round's items are written, stop. Your final message must be a one-line summary of what you decided and why.",
@@ -657,7 +657,7 @@ export function renderActPrompt(store: Store, task: Task, options: PromptOptions
 		// Handed over unasked, titles only. A worker with no idea what the
 		// neighbouring tasks are goes looking, and the only door it has is the
 		// queue file: one real session spent its window on
-		// `awk '/id = "eq.add-system/...' todo.toml`, pulling whole sibling
+		// `awk '/id = "eq.add-system/...' build-queue.toml`, pulling whole sibling
 		// details into a window that could not afford them. Fifty tokens here
 		// answers the question it was actually asking — is this mine or the next
 		// task's — and removes the motive.

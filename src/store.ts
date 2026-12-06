@@ -10,7 +10,7 @@
  * that backlog rather than a copy of it. So this module reads whichever of the
  * two schemas it finds (src/schema.ts), keeps everything it does not understand
  * verbatim, and writes the file back in the shape it arrived in. A queue can be
- * handed back and forth between todo-loop and the project's own CLI without
+ * handed back and forth between the build tool and the project's own CLI without
  * either one losing the other's fields.
  */
 
@@ -25,18 +25,18 @@ import {
 	type TaskStatus,
 } from "./schema.ts";
 import {
-	emptyLoopState,
+	emptyRunState,
 	emptySidecar,
 	loadSidecar,
 	saveSidecar,
 	sidecarPathFor,
-	type LoopState,
+	type RunState,
 	type Sidecar,
 	type TaskState,
 } from "./sidecar.ts";
 
 export type { TaskStatus } from "./schema.ts";
-export type { LoopState } from "./sidecar.ts";
+export type { RunState } from "./sidecar.ts";
 
 /**
  * What kind of item this is — and therefore what "working" it means.
@@ -125,7 +125,7 @@ export interface Task {
 	 *
 	 * Set by the planner that writes the act, because that is who knows. It is
 	 * a claim, not an exemption: the number is in the queue, the verifier still
-	 * judges the diff, and `todo doctor` lists every task carrying one so a
+	 * judges the diff, and `build doctor` lists every task carrying one so a
 	 * planner that starts reaching for it habitually is visible.
 	 */
 	max_files?: number;
@@ -169,7 +169,7 @@ export interface Store {
 	doc: TomlTable;
 	/** The active file's own leading comment block, preserved across writes. */
 	header: string;
-	loop: LoopState;
+	run: RunState;
 	/** Active and archived tasks together; `archived` says which file each came from. */
 	tasks: Task[];
 	/** The second file, when the schema archives finished work rather than marking it in place. */
@@ -178,10 +178,10 @@ export interface Store {
 	sidecarFile?: string;
 }
 
-export const DEFAULT_STORE_FILE = "todo.toml";
+export const DEFAULT_STORE_FILE = "build-queue.toml";
 
 /** Task files the loop will adopt without being told, most specific first. */
-export const STORE_CANDIDATES = ["TODO.toml", "todo.toml"];
+export const STORE_CANDIDATES = ["TODO.toml", "build-queue.toml"];
 
 const LEVELS: TaskLevel[] = ["act", "plan"];
 
@@ -210,7 +210,7 @@ const OWN_LEVELS = new Set<string>(LEVELS);
 const RANKING_KEYS = ["order", "urgency"];
 
 const NATIVE_HEADER =
-	"# Managed by todo-loop. Order is priority order; the loop always takes\n" +
+	"# Managed by build. Order is priority order; the loop always takes\n" +
 	"# the first incomplete leaf. Dotted ids imply hierarchy (a.b is under a).";
 
 function asString(value: unknown, fallback = ""): string {
@@ -302,16 +302,16 @@ export function depthOf(task: Task, tasks: Task[]): number {
  *
  * An explicit path always wins. With none given, an existing queue is adopted
  * rather than a second one created beside it — the common mistake otherwise is
- * a project with a `TODO.toml` quietly getting an empty `todo.toml` on the
+ * a project with a `TODO.toml` quietly getting an empty `build-queue.toml` on the
  * first write, and a loop that reports the queue is empty while the real one
  * sits next to it.
  *
- * `configured` is `[loop] queue` from todoloop.toml: it names the queue when a
- * folder holds two — the project's `TODO.toml` and the `todo.toml` an interview
+ * `configured` is `[loop] queue` from build.toml: it names the queue when a
+ * folder holds two — the project's `TODO.toml` and the `build-queue.toml` an interview
  * wrote beside it, say — which adoption alone would settle the other way.
  */
 export function resolveStorePath(cwd: string, file?: string, configured?: string): string {
-	const target = file ?? process.env.TODOLOOP_FILE ?? (configured || undefined);
+	const target = file ?? process.env.BUILD_FILE ?? (configured || undefined);
 	if (target) return path.isAbsolute(target) ? target : path.join(cwd, target);
 	for (const candidate of STORE_CANDIDATES) {
 		const full = path.join(cwd, candidate);
@@ -325,7 +325,7 @@ export function emptyStore(): Store {
 		schema: NATIVE_SCHEMA,
 		doc: {},
 		header: NATIVE_HEADER,
-		loop: emptyLoopState(),
+		run: emptyRunState(),
 		tasks: [],
 	};
 }
@@ -439,7 +439,7 @@ export function parseStore(text: string, options: ParseOptions = {}): Store {
 		schema,
 		doc: preamble(doc),
 		header: leadingComments(text) || (schema === NATIVE_SCHEMA ? NATIVE_HEADER : ""),
-		loop: emptyLoopState(),
+		run: emptyRunState(),
 		tasks,
 	};
 
@@ -459,19 +459,19 @@ export function parseStore(text: string, options: ParseOptions = {}): Store {
 	if (schema.sidecar) {
 		store.sidecarFile = options.sidecarFile;
 		const sidecar = options.sidecar ?? emptySidecar();
-		store.loop = sidecar.loop;
+		store.run = sidecar.run;
 		applySidecar(store.tasks, sidecar);
 	} else {
-		const loopTable = isTable(doc.loop) ? (doc.loop as Record<string, unknown>) : {};
-		store.loop = {
-			running: loopTable.running === true,
-			current: asString(loopTable.current),
-			iterations: asNumber(loopTable.iterations),
-			base_commit: asString(loopTable.base_commit),
-			last_failure: asString(loopTable.last_failure),
-			carried: asString(loopTable.carried),
+		const runTable = isTable(doc.run) ? (doc.run as Record<string, unknown>) : {};
+		store.run = {
+			running: runTable.running === true,
+			current: asString(runTable.current),
+			iterations: asNumber(runTable.iterations),
+			base_commit: asString(runTable.base_commit),
+			last_failure: asString(runTable.last_failure),
+			carried: asString(runTable.carried),
 		};
-		delete store.doc.loop;
+		delete store.doc.run;
 	}
 
 	return store;
@@ -555,7 +555,7 @@ function render(header: string, doc: TomlTable, tasks: Task[], schema: Schema): 
 /** The active file: the preamble it came with, then every task not yet archived. */
 export function serializeStore(store: Store): string {
 	const doc: TomlTable = { ...store.doc };
-	if (!store.schema.sidecar) doc.loop = { ...store.loop };
+	if (!store.schema.sidecar) doc.run = { ...store.run };
 	return render(store.header, doc, store.tasks.filter((task) => !task.archived), store.schema);
 }
 
@@ -573,7 +573,7 @@ export function serializeArchive(store: Store): string | undefined {
 export function sidecarOf(store: Store): Sidecar {
 	const sidecar = emptySidecar();
 	const shared = store.schema.sharedFields;
-	sidecar.loop = { ...store.loop };
+	sidecar.run = { ...store.run };
 	for (const task of store.tasks) {
 		// A field the queue itself stores is not duplicated here; one copy of a
 		// fact is the whole point of putting it in the file that owns it.
@@ -874,7 +874,7 @@ export function descendantsOf(id: string, tasks: Task[]): Task[] {
  *
  * This is the failure the loop had no defence against. A breakdown killed at the
  * 30-minute mark had written 2 of roughly 8 children; the working tree reverted
- * cleanly, but `todo add` writes land in the queue, and the queue is persisted
+ * cleanly, but `build add` writes land in the queue, and the queue is persisted
  * from memory *after* the revert so the failure record survives — which meant
  * the children survived too. The loop then took the first of them and started
  * building. Every task in a truncated plan passes verification on its own
@@ -1029,11 +1029,11 @@ export function createTask(store: Store, fields: NewTask): Task {
 export function markDoing(store: Store, task: Task, baseCommit: string): void {
 	task.status = "doing";
 	task.started_at = task.started_at ?? new Date().toISOString();
-	store.loop.current = task.id;
-	store.loop.base_commit = baseCommit;
+	store.run.current = task.id;
+	store.run.base_commit = baseCommit;
 	// A retry of the same task must keep the reason it was rejected; only a
 	// task nobody has attempted yet starts with a clean slate.
-	if (task.attempts === 0) store.loop.last_failure = "";
+	if (task.attempts === 0) store.run.last_failure = "";
 }
 
 /**
@@ -1063,8 +1063,8 @@ export function markDone(store: Store, task: Task, summary: string, cascade = tr
 	task.summary = summary;
 	task.done_at = new Date().toISOString();
 	archiveTask(store, task);
-	if (store.loop.current === task.id) store.loop.current = "";
-	store.loop.last_failure = "";
+	if (store.run.current === task.id) store.run.current = "";
+	store.run.last_failure = "";
 	// The work landed, so an earlier attempt's dying thoughts are not just
 	// stale — they would follow the id into the archive and be written out on
 	// every save from here on.
@@ -1072,15 +1072,15 @@ export function markDone(store: Store, task: Task, summary: string, cascade = tr
 	// against a reparse of itself, and a key present with an undefined value is
 	// not the same object as one without the key.
 	delete task.interrupted_thinking;
-	if (store.loop.carried === task.id) store.loop.carried = "";
+	if (store.run.carried === task.id) store.run.carried = "";
 	if (cascade) rollup(store);
 }
 
 export function markBlocked(store: Store, task: Task, reason: string): void {
 	task.status = "blocked";
 	task.reason = reason;
-	store.loop.current = "";
-	store.loop.running = false;
+	store.run.current = "";
+	store.run.running = false;
 	// Kept, unlike on the done path. A blocked task is what a human comes back
 	// to, and the last thing the worker was thinking before the clock ran out is
 	// the most useful thing on the row.
@@ -1092,7 +1092,7 @@ export function recordFailure(store: Store, task: Task, reason: string): number 
 	// it can stop repeating an approach that has already been rejected once.
 	const trimmed = reason.trim();
 	if (trimmed) task.rejections = [...(task.rejections ?? []), trimmed];
-	store.loop.last_failure = reason;
+	store.run.last_failure = reason;
 	return task.attempts;
 }
 
@@ -1155,9 +1155,9 @@ export function promoteToPlan(store: Store, task: Task, reason: string): void {
 	// is a dying worker's reasoning about an implementation nobody will attempt.
 	task.rejections = undefined;
 	task.interrupted_thinking = undefined;
-	if (store.loop.carried === task.id) store.loop.carried = "";
-	if (store.loop.current === task.id) store.loop.current = "";
-	store.loop.last_failure = "";
+	if (store.run.carried === task.id) store.run.carried = "";
+	if (store.run.current === task.id) store.run.current = "";
+	store.run.last_failure = "";
 }
 
 export interface TreeOptions {
@@ -1166,7 +1166,7 @@ export interface TreeOptions {
 }
 
 /**
- * One task as `todo status` shows it. The tree and `todo status --json` are both
+ * One task as `build status` shows it. The tree and `build status --json` are both
  * made from these, so the two can't say different things.
  */
 export interface StatusRow {
@@ -1194,7 +1194,7 @@ export interface StatusRow {
 	text: string;
 }
 
-/** Every task `todo status` shows, in working order. */
+/** Every task `build status` shows, in working order. */
 export function statusRows(store: Store, options: TreeOptions = {}): StatusRow[] {
 	const depth = (task: Task): number => {
 		let level = 0;
@@ -1245,7 +1245,7 @@ export function statusRows(store: Store, options: TreeOptions = {}): StatusRow[]
 	return rows;
 }
 
-/** Indented one-line-per-task view for `todo status` and the /todo-status command. */
+/** Indented one-line-per-task view for `build status` and the /todo-status command. */
 export function renderTree(store: Store, options: TreeOptions = {}): string {
 	const marks: Record<TaskStatus, string> = { todo: "○", doing: "◐", done: "✓", blocked: "✗" };
 	return statusRows(store, options)

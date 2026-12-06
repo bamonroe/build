@@ -32,7 +32,7 @@ const keep = args.includes("--keep");
 const timeoutMs = Number(args[args.indexOf("--timeout") + 1] || 2700) * 1000;
 
 const QUEUE = `
-[loop]
+[run]
 running = false
 current = ""
 iterations = 0
@@ -82,15 +82,15 @@ on_silent_stop = "halt"
 `;
 
 function scratchRepo(): string {
-	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-live-"));
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-live-"));
 	execFileSync("git", ["init", "-q"], { cwd: repo });
 	execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: repo });
 	execFileSync("git", ["config", "user.name", "T"], { cwd: repo });
 	fs.writeFileSync(path.join(repo, "README.md"), "scratch\n");
 	execFileSync("git", ["add", "-A"], { cwd: repo });
 	execFileSync("git", ["commit", "-qm", "initial"], { cwd: repo });
-	fs.writeFileSync(path.join(repo, "todo.toml"), QUEUE);
-	fs.writeFileSync(path.join(repo, "todoloop.toml"), CONFIG);
+	fs.writeFileSync(path.join(repo, "build-queue.toml"), QUEUE);
+	fs.writeFileSync(path.join(repo, "build.toml"), CONFIG);
 	return repo;
 }
 
@@ -144,8 +144,8 @@ let lastReport = "";
 
 while (Date.now() < deadline) {
 	await sleep(5000);
-	const store = loadStore(path.join(repo, "todo.toml"));
-	const report = `${store.tasks.map((task) => `${task.id}=${task.status}/${task.attempts}`).join(" ")} running=${store.loop.running}`;
+	const store = loadStore(path.join(repo, "build-queue.toml"));
+	const report = `${store.tasks.map((task) => `${task.id}=${task.status}/${task.attempts}`).join(" ")} running=${store.run.running}`;
 	if (report !== lastReport) {
 		console.log(`· ${report}`);
 		lastReport = report;
@@ -158,7 +158,7 @@ while (Date.now() < deadline) {
 		outcome = "blocked";
 		break;
 	}
-	if (!store.loop.running && store.tasks.some((task) => task.status === "doing")) {
+	if (!store.run.running && store.tasks.some((task) => task.status === "doing")) {
 		outcome = "halted";
 		break;
 	}
@@ -168,7 +168,7 @@ send({ type: "exit" });
 await sleep(1000);
 child.kill();
 
-const store = loadStore(path.join(repo, "todo.toml"));
+const store = loadStore(path.join(repo, "build-queue.toml"));
 const created = ["greet.ts", "shout.ts", "whisper.ts"].filter((file) => fs.existsSync(path.join(repo, file)));
 const spawned = store.tasks.filter((task) => task.parent === "transforms");
 const commits = execFileSync("git", ["log", "--oneline"], { cwd: repo, encoding: "utf8" }).trim().split("\n");
@@ -183,7 +183,7 @@ for (const task of spawned) {
 	if (task.detail) console.log(`      ${task.detail.trim().replace(/\n/g, "\n      ")}`);
 }
 console.log(`commits:          ${commits.length}`);
-console.log(`last failure:     ${store.loop.last_failure || "(none)"}`);
+console.log(`last failure:     ${store.run.last_failure || "(none)"}`);
 console.log(`extension errors: ${extensionErrors.length}`);
 
 if (!keep) fs.rmSync(repo, { recursive: true, force: true });

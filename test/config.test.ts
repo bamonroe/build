@@ -66,7 +66,7 @@ test("the breakdown gets its own budget, separate from a worker's", () => {
 });
 
 test("the old decompose_timeout_ms is still honoured", () => {
-	// Renamed with the levels. A todoloop.toml that still says it must not
+	// Renamed with the levels. A build.toml that still says it must not
 	// silently lose its budget and start running unbounded planning sessions.
 	assert.equal(parseConfig("[loop]\ndecompose_timeout_ms = 900000\n").loop.plan_timeout_ms, 900000);
 	// The new name wins where both are present.
@@ -108,31 +108,31 @@ test("an env value with no environment representation is dropped rather than man
 });
 
 test("childEnv layers the ambient shell, the project and the caller in that order", () => {
-	const config = parseConfig('[env]\nTODOLOOP_TEST_ONE = "project"\nTODOLOOP_TEST_TWO = "project"\n');
-	process.env.TODOLOOP_TEST_ONE = "ambient";
-	process.env.TODOLOOP_TEST_THREE = "ambient";
+	const config = parseConfig('[env]\nBUILD_TEST_ONE = "project"\nBUILD_TEST_TWO = "project"\n');
+	process.env.BUILD_TEST_ONE = "ambient";
+	process.env.BUILD_TEST_THREE = "ambient";
 	try {
-		const result = childEnv(config, { TODOLOOP_TEST_TWO: "caller" });
-		assert.equal(result.TODOLOOP_TEST_ONE, "project", "the file beats the shell — that is the point of declaring it");
-		assert.equal(result.TODOLOOP_TEST_TWO, "caller", "the caller beats the file");
-		assert.equal(result.TODOLOOP_TEST_THREE, "ambient", "and everything else is inherited");
+		const result = childEnv(config, { BUILD_TEST_TWO: "caller" });
+		assert.equal(result.BUILD_TEST_ONE, "project", "the file beats the shell — that is the point of declaring it");
+		assert.equal(result.BUILD_TEST_TWO, "caller", "the caller beats the file");
+		assert.equal(result.BUILD_TEST_THREE, "ambient", "and everything else is inherited");
 	} finally {
-		delete process.env.TODOLOOP_TEST_ONE;
-		delete process.env.TODOLOOP_TEST_THREE;
+		delete process.env.BUILD_TEST_ONE;
+		delete process.env.BUILD_TEST_THREE;
 	}
 });
 
 test("a project cannot set the driver's own variables, even the ones no caller overrides", () => {
-	// TODOLOOP_CONFIG is the dangerous one: nothing passes it at a spawn site,
+	// BUILD_CONFIG is the dangerous one: nothing passes it at a spawn site,
 	// so layering order alone would let a project choose which config file its
 	// own children read.
 	const config = parseConfig(
-		['[env]', 'TODOLOOP_DRIVER = "session"', 'TODOLOOP_CONFIG = "other.toml"', 'KEPT = "yes"'].join("\n"),
+		['[env]', 'BUILD_DRIVER = "session"', 'BUILD_CONFIG = "other.toml"', 'KEPT = "yes"'].join("\n"),
 	);
-	assert.deepEqual(reservedEnv(config), ["TODOLOOP_DRIVER", "TODOLOOP_CONFIG"], "reported so doctor can say so");
+	assert.deepEqual(reservedEnv(config), ["BUILD_DRIVER", "BUILD_CONFIG"], "reported so doctor can say so");
 
-	const result = childEnv(config, { TODOLOOP_DRIVER: "shell" });
-	assert.equal(result.TODOLOOP_DRIVER, "shell");
-	assert.equal(result.TODOLOOP_CONFIG, undefined, "dropped, not merely outranked");
+	const result = childEnv(config, { BUILD_DRIVER: "shell" });
+	assert.equal(result.BUILD_DRIVER, "shell");
+	assert.equal(result.BUILD_CONFIG, undefined, "dropped, not merely outranked");
 	assert.equal(result.KEPT, "yes", "and the rest of the table still applies");
 });

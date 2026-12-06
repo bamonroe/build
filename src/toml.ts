@@ -1,5 +1,5 @@
 /**
- * Minimal TOML subset: enough for todo.toml and todoloop.toml.
+ * Minimal TOML subset: enough for build-queue.toml and build.toml.
  *
  * Supported: comments, [table], [[array of tables]], basic strings,
  * literal strings, multi-line basic strings, integers, floats, booleans,

@@ -82,7 +82,7 @@ export function lastReply(jsonl: string): string {
 export function piCompleter(provider: string, model: string, options: PiCallOptions = {}): Completer {
 	const timeoutMs = options.timeoutMs ?? 300_000;
 	return ({ system, user }) => {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-verify-"));
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-verify-"));
 		const promptFile = path.join(dir, "prompt.md");
 		fs.writeFileSync(promptFile, user);
 		const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });

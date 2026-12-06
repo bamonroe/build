@@ -4,7 +4,7 @@ import { isRaw, leadingComments, parseToml, stringifyToml, todayRaw } from "../s
 
 const sample = `
 # leading comment
-[loop]
+[run]
 running = true
 iterations = 3
 threshold = 0.6
@@ -26,7 +26,7 @@ attempts = 0
 
 test("parses tables, arrays of tables and scalars", () => {
 	const doc = parseToml(sample);
-	const loop = doc.loop as Record<string, unknown>;
+	const loop = doc.run as Record<string, unknown>;
 	assert.equal(loop.running, true);
 	assert.equal(loop.iterations, 3);
 	assert.equal(loop.threshold, 0.6);

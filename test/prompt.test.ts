@@ -249,7 +249,7 @@ test("planning defers by default, with one act as the floor", () => {
 
 test("the standalone planning prompt gives the CLI form instead of the tool", () => {
 	const prompt = renderAssignmentPrompt(plan, plan.tasks[0], { ...PLAN_OPTS, mode: "standalone" });
-	assert.match(prompt, /todo add <id>/);
+	assert.match(prompt, /build add <id>/);
 	assert.match(prompt, /--parent auth/);
 	assert.match(prompt, /--kind <code\|docs\|research>/);
 	assert.doesNotMatch(prompt, /todo_add/);

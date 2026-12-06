@@ -43,7 +43,7 @@ export interface Evidence {
  * The old markers named only the budget, which reads as "this is how much there
  * was" rather than "this is how much you are missing". Run 13's verifier saw a
  * diff stop mid-sentence, correctly called it incomplete, and rejected the task
- * twice — the incompleteness was ours. Naming todo-loop and the dropped byte
+ * twice — the incompleteness was ours. Naming the build harness and the dropped byte
  * count makes the cut legible as a harness artifact with a known size, which is
  * something a judge can reason about; a bare stop is not.
  */
@@ -51,7 +51,7 @@ function truncationNote(kept: number, total: number, side: "first" | "last"): st
 	const dropped = total - kept;
 	const percent = Math.round((dropped / total) * 100);
 	return (
-		`[... truncated by todo-loop: showing the ${side} ${kept} of ${total} bytes; ` +
+		`[... truncated by the build harness: showing the ${side} ${kept} of ${total} bytes; ` +
 		`${dropped} bytes (${percent}%) were dropped to fit the evidence budget, not omitted by the implementer ...]`
 	);
 }
@@ -102,7 +102,7 @@ export function truncateMiddle(text: string, maxBytes: number, headShare: number
 	const cut = rest.indexOf("\n");
 	return [
 		buffer.subarray(0, head).toString("utf8"),
-		`[... truncated by todo-loop: showing the first ${head} and last ${tail} of ${total} bytes; ` +
+		`[... truncated by the build harness: showing the first ${head} and last ${tail} of ${total} bytes; ` +
 			`${dropped} bytes (${percent}%) were dropped from the middle to fit the budget, not omitted by the implementer ...]`,
 		cut >= 0 ? rest.slice(cut + 1) : rest,
 	].join("\n");
@@ -154,7 +154,7 @@ export async function headCommit(cwd: string): Promise<string> {
 
 /**
  * Clean enough to start a task in. `ignore` drops the files the loop itself
- * owns, and it is not a nicety: `todo run` writes its own state file before the
+ * owns, and it is not a nicety: `build run` writes its own state file before the
  * first iteration, so without this the loop dirties the tree and then refuses
  * to start because the tree is dirty — on every repo where that file is not
  * committed yet, which is every first run.
@@ -209,7 +209,7 @@ export async function commitAll(cwd: string, message: string): Promise<boolean> 
  * every task; showing the verifier that churn is pure noise, and worse, it makes
  * a task that touched nothing else look like it did something.
  */
-export const DEFAULT_EXCLUDES = ["todo.toml", "todoloop.toml"];
+export const DEFAULT_EXCLUDES = ["build-queue.toml", "build.toml"];
 
 /**
  * The queue files the loop writes, relative to `cwd` and deduplicated. Which
@@ -344,7 +344,7 @@ export async function runCommand(
  */
 export function evidenceFilePath(cwd: string): string {
 	const tag = createHash("sha1").update(path.resolve(cwd)).digest("hex").slice(0, 8);
-	return path.join(os.tmpdir(), `todo-loop-evidence-${path.basename(cwd)}-${tag}.md`);
+	return path.join(os.tmpdir(), `build-evidence-${path.basename(cwd)}-${tag}.md`);
 }
 
 export interface EvidenceOptions {
@@ -499,7 +499,7 @@ export function formatEvidence(task: { id: string; title: string; detail?: strin
  * Throw away a failed attempt's edits so the next attempt starts from the same
  * tree the first one did.
  *
- * Without this the retry path is dead code. `todo run` gates every iteration on
+ * Without this the retry path is dead code. `build run` gates every iteration on
  * a clean tree when `checkpoint = "require-clean"` — the default — but a
  * rejected task's files are still on disk, so iteration N+1 sees the wreckage of
  * iteration N and refuses to start. The loop then stops on the *first* failed

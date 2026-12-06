@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node --experimental-strip-types
 /**
- * todo — queue management plus the shell driver.
+ * build — queue management plus the shell driver.
  *
  * The driver is the version that fails where you can see it: one `pi -p`
  * process per task, so "clear the context" is process exit rather than
@@ -134,7 +134,7 @@ interface Env {
 function loadEnv(flags: Flags): Env {
 	const cwd = path.resolve(str(flags, "cwd", process.cwd()));
 	// The worker comes from the config file, and --provider/--model override it
-	// here rather than in `run` alone, so `todo doctor` reports the model the run
+	// here rather than in `run` alone, so `build doctor` reports the model the run
 	// would actually use.
 	const config = withWorkerOverride(
 		loadConfig(cwd, str(flags, "config") || undefined),
@@ -164,7 +164,7 @@ function verifierFor(env: Env, signal?: AbortSignal) {
 async function evidenceFor(env: Env) {
 	return gatherEvidence({
 		cwd: env.cwd,
-		baseCommit: env.store.loop.base_commit,
+		baseCommit: env.store.run.base_commit,
 		testCommand: env.config.verify.test_command,
 		buildCommand: env.config.verify.build_command,
 		requireTestsPass: env.config.verify.require_tests_pass,
@@ -259,43 +259,43 @@ export function noteBudgetOverflow(env: Env, task: Task, budgetMs: number, detai
 	markOverflow(task, `worker used its whole ${budgetMs}ms budget without finishing${detail ? `: ${detail}` : ""}`);
 }
 
-const USAGE = `todo — autonomous todo loop for pi
+const USAGE = `build — autonomous task queue for pi
 
-  todo init                      Write ${DEFAULT_CONFIG_FILE} and ${DEFAULT_STORE_FILE} starters
-  todo doctor [--probe]          Check models, VRAM, git and queue shape
-  todo status [--all] [--json]   Show the queue (--all includes archived work; --json for programs)
-  todo stop                      Stop a running loop after the current task
-  todo next [--id]               Print the next task's prompt (exit 3 when empty)
-  todo start                     Claim the next task and print its prompt
-  todo add <id> <title...>       Append an item (--detail "...", --parent <id>, --level act|plan,
+  build init                      Write ${DEFAULT_CONFIG_FILE} and ${DEFAULT_STORE_FILE} starters
+  build doctor [--probe]          Check models, VRAM, git and queue shape
+  build status [--all] [--json]   Show the queue (--all includes archived work; --json for programs)
+  build stop                      Stop a running loop after the current task
+  build next [--id]               Print the next task's prompt (exit 3 when empty)
+  build start                     Claim the next task and print its prompt
+  build add <id> <title...>       Append an item (--detail "...", --parent <id>, --level act|plan,
                                 --kind code|docs|research, --max-files <n>,
                                  --category <c>, --urgency <u> where the schema has them)
-  todo done <id> [summary...]    Mark done without verifying
-  todo block <id> <reason...>    Mark blocked
-  todo reset <id>                Return a task to todo and clear attempts
-  todo verify [id]               Gather evidence and print the verdict as JSON
-  todo complete <id> [summary]   Verify, then mark done or record the failure
-  todo checkpoint [message...]   Commit everything in the working tree
-  todo run [--max N] [--dry-run] Drive the queue with one pi process per task
+  build done <id> [summary...]    Mark done without verifying
+  build block <id> <reason...>    Mark blocked
+  build reset <id>                Return a task to todo and clear attempts
+  build verify [id]               Gather evidence and print the verdict as JSON
+  build complete <id> [summary]   Verify, then mark done or record the failure
+  build checkpoint [message...]   Commit everything in the working tree
+  build run [--max N] [--dry-run] Drive the queue with one pi process per task
 
-Shared flags: --cwd <dir> --file <todo.toml> --config <todoloop.toml>
+Shared flags: --cwd <dir> --file <build-queue.toml> --config <build.toml>
               --provider <name> --model <id>   override the configured worker
 
-With no --file, an existing TODO.toml or todo.toml in --cwd is adopted, and its
-schema is read from the file rather than assumed. \`todo status\` names the files
+With no --file, an existing TODO.toml or build-queue.toml in --cwd is adopted, and its
+schema is read from the file rather than assumed. \`build status\` names the files
 it is working on.`;
 
 function commandInit(env: Env, flags: Flags): number {
 	const configPath = path.join(env.cwd, DEFAULT_CONFIG_FILE);
 	const template = path.join(import.meta.dirname, "..", "templates");
 	if (!fs.existsSync(configPath) || bool(flags, "force")) {
-		fs.copyFileSync(path.join(template, "todoloop.toml"), configPath);
+		fs.copyFileSync(path.join(template, "build.toml"), configPath);
 		console.log(`wrote ${configPath}`);
 	} else {
 		console.log(`kept existing ${configPath}`);
 	}
 	if (!fs.existsSync(env.storeFile) || bool(flags, "force")) {
-		fs.copyFileSync(path.join(template, "todo.toml"), env.storeFile);
+		fs.copyFileSync(path.join(template, "build-queue.toml"), env.storeFile);
 		console.log(`wrote ${env.storeFile}`);
 	} else {
 		console.log(`kept existing ${env.storeFile}`);
@@ -321,7 +321,7 @@ async function commandDoctor(env: Env, flags: Flags): Promise<number> {
  * Which files this queue is spread over.
  *
  * Worth printing every time rather than on request: the failure this heads off
- * is the loop quietly adopting the wrong file — a fresh `todo.toml` beside the
+ * is the loop quietly adopting the wrong file — a fresh `build-queue.toml` beside the
  * real `TODO.toml` — and reporting an empty queue with complete confidence.
  */
 function queueLine(env: Env): string {
@@ -343,11 +343,11 @@ function commandStatus(env: Env, flags: Flags): number {
 			(waiting.length ? ` · ${waiting.length} waiting on dependencies` : "") +
 			(stats.pending_breakdowns ? ` · ${stats.pending_breakdowns} plans not yet started` : "") +
 			`\n${queueLine(env)}` +
-			`\nloop: ${env.store.loop.running ? "running" : "stopped"}` +
-			(env.store.loop.current ? ` · current ${env.store.loop.current}` : "") +
-			` · iteration ${env.store.loop.iterations}`,
+			`\nloop: ${env.store.run.running ? "running" : "stopped"}` +
+			(env.store.run.current ? ` · current ${env.store.run.current}` : "") +
+			` · iteration ${env.store.run.iterations}`,
 	);
-	if (env.store.loop.last_failure) console.log(`last failure: ${env.store.loop.last_failure}`);
+	if (env.store.run.last_failure) console.log(`last failure: ${env.store.run.last_failure}`);
 	// The distinction worth drawing loudly: a queue with nothing runnable is
 	// either finished or stuck, and those call for opposite responses.
 	if (waiting.length && !nextReady(env.store)) {
@@ -359,8 +359,8 @@ function commandStatus(env: Env, flags: Flags): number {
 }
 
 /**
- * `todo status --json`: the same facts as the tree, for a program to read
- * (Buddy's loop rooms) instead of parsing the human view. Fields are added,
+ * `build status --json`: the same facts as the tree, for a program to read
+ * (Buddy's build rooms) instead of parsing the human view. Fields are added,
  * never renamed: other tools depend on this shape.
  */
 function statusJson(env: Env, flags: Flags): number {
@@ -385,10 +385,10 @@ function statusJson(env: Env, flags: Flags): number {
 			line: queueLine(env).replace(/^queue: /, ""),
 		},
 		loop: {
-			running: env.store.loop.running,
-			current: env.store.loop.current ?? "",
-			iterations: env.store.loop.iterations,
-			last_failure: env.store.loop.last_failure ?? "",
+			running: env.store.run.running,
+			current: env.store.run.current ?? "",
+			iterations: env.store.run.iterations,
+			last_failure: env.store.run.last_failure ?? "",
 		},
 		stuck: waiting.length > 0 && !nextReady(env.store),
 	};
@@ -396,9 +396,9 @@ function statusJson(env: Env, flags: Flags): number {
 	return EXIT_OK;
 }
 
-/** The driver re-reads todo.toml every iteration, so this stops it between tasks. */
+/** The driver re-reads build-queue.toml every iteration, so this stops it between tasks. */
 function commandStop(env: Env): number {
-	env.store.loop.running = false;
+	env.store.run.running = false;
 	saveStore(env.storeFile, env.store);
 	console.log("loop will stop after the current task");
 	return EXIT_OK;
@@ -407,8 +407,8 @@ function commandStop(env: Env): number {
 /**
  * Everything the prompt needs about this task and this project.
  *
- * One function because there were two copies of it — `todo next` and the loop
- * — and they had to stay byte-identical for `todo next` to be worth anything:
+ * One function because there were two copies of it — `build next` and the loop
+ * — and they had to stay byte-identical for `build next` to be worth anything:
  * its whole job is showing what the loop would send. They already drifted once
  * in a way no test could see, because only the printed copy was ever rendered
  * by a test.
@@ -416,7 +416,7 @@ function commandStop(env: Env): number {
 function assignmentOptions(env: Env, task: Task): PromptOptions {
 	return {
 		mode: "standalone",
-		lastFailure: env.store.loop.last_failure,
+		lastFailure: env.store.run.last_failure,
 		rejections: task.rejections,
 		attempts: task.attempts,
 		maxAttempts: env.config.verify.max_attempts,
@@ -430,7 +430,7 @@ function assignmentOptions(env: Env, task: Task): PromptOptions {
 		workerCheck: env.config.verify.worker_check,
 		workerTools: env.config.project.worker_tools,
 		interruptedThinking: task.interrupted_thinking,
-		carriedWork: env.store.loop.carried === task.id,
+		carriedWork: env.store.run.carried === task.id,
 		testCommand: env.config.verify.test_command,
 	};
 }
@@ -459,7 +459,7 @@ async function commandStart(env: Env, flags: Flags): Promise<number> {
 function commandAdd(env: Env, flags: Flags): number {
 	const [id, ...titleParts] = flags.positional;
 	if (!id || titleParts.length === 0) {
-		console.error("usage: todo add <id> <title...>");
+		console.error("usage: build add <id> <title...>");
 		return EXIT_ERROR;
 	}
 	if (findTask(env.store, id)) {
@@ -567,14 +567,14 @@ function commandReset(env: Env, flags: Flags): number {
 	// "Clear attempts" has to mean the history too, or a reset task carries three
 	// rejections into a prompt that says it is on attempt one.
 	task.rejections = undefined;
-	env.store.loop.last_failure = "";
+	env.store.run.last_failure = "";
 	saveStore(env.storeFile, env.store);
 	console.log(`${id} reset`);
 	return EXIT_OK;
 }
 
 async function commandVerify(env: Env, flags: Flags): Promise<number> {
-	const id = flags.positional[0] ?? env.store.loop.current;
+	const id = flags.positional[0] ?? env.store.run.current;
 	const task = id ? findTask(env.store, id) : nextReady(env.store);
 	if (!task) {
 		console.error("no task to verify");
@@ -587,7 +587,7 @@ async function commandVerify(env: Env, flags: Flags): Promise<number> {
 
 async function commandComplete(env: Env, flags: Flags): Promise<number> {
 	const [maybeId, ...summaryParts] = flags.positional;
-	const id = maybeId ?? env.store.loop.current;
+	const id = maybeId ?? env.store.run.current;
 	const task = id ? findTask(env.store, id) : undefined;
 	if (!task) {
 		console.error(`no such task: ${id ?? "(missing id)"}`);
@@ -628,7 +628,7 @@ async function checkpoint(env: Env, task: Task, body: string): Promise<void> {
 }
 
 async function commandCheckpoint(env: Env, flags: Flags): Promise<number> {
-	const message = flags.positional.join(" ") || "todo-loop checkpoint";
+	const message = flags.positional.join(" ") || "build checkpoint";
 	if (!(await isGitRepo(env.cwd))) {
 		console.error("not a git repository");
 		return EXIT_ERROR;
@@ -765,7 +765,7 @@ function runPi(env: Env, prompt: string, dryRun: boolean, budgetMs = 0): Promise
 		const child = spawn("pi", args, {
 			cwd: env.cwd,
 			stdio: ["ignore", "pipe", "inherit"],
-			env: childEnv(env.config, { TODOLOOP_DRIVER: "shell", TODOLOOP_EVIDENCE_FILE: env.evidenceFile }),
+			env: childEnv(env.config, { BUILD_DRIVER: "shell", BUILD_EVIDENCE_FILE: env.evidenceFile }),
 		});
 		const monitor = new SessionMonitor({ onLine: (line) => process.stdout.write(`${line}\n`) });
 		// setEncoding, not chunk.toString(): a chunk boundary can fall inside a
@@ -845,10 +845,10 @@ async function timedRun(env: Env, flags: Flags, dryRun: boolean, maxIterations: 
 	// is long gone. Names only: the values are in the file, and a log gets
 	// pasted places a token should not go.
 	const declaredEnv = Object.keys(env.config.env);
-	if (declaredEnv.length) console.log(`[todo-loop] env: ${declaredEnv.join(", ")} (from ${DEFAULT_CONFIG_FILE})`);
+	if (declaredEnv.length) console.log(`[build] env: ${declaredEnv.join(", ")} (from ${DEFAULT_CONFIG_FILE})`);
 	const ignoredEnv = reservedEnv(env.config);
 	if (ignoredEnv.length) {
-		console.error(`[todo-loop] ignoring ${ignoredEnv.join(", ")} from [env]: the driver sets it for every child itself`);
+		console.error(`[build] ignoring ${ignoredEnv.join(", ")} from [env]: the driver sets it for every child itself`);
 	}
 
 	// [project].setup_command: infrastructure the workers should find already
@@ -861,17 +861,17 @@ async function timedRun(env: Env, flags: Flags, dryRun: boolean, maxIterations: 
 			console.error(`setup_command failed (exit ${setup.code}):\n${setup.output}`);
 			return EXIT_ERROR;
 		}
-		console.log(`[todo-loop] setup: ${env.config.project.setup_command}`);
+		console.log(`[build] setup: ${env.config.project.setup_command}`);
 	}
 
-	env.store.loop.running = true;
-	env.store.loop.iterations = 0;
+	env.store.run.running = true;
+	env.store.run.iterations = 0;
 	persist();
 
 	try {
 		return await runLoop(env, flags, dryRun, maxIterations, persist, refresh);
 	} finally {
-		console.log(`[todo-loop] run finished after ${formatDuration(Date.now() - runStarted)} (started ${clockTime(runStarted)})`);
+		console.log(`[build] run finished after ${formatDuration(Date.now() - runStarted)} (started ${clockTime(runStarted)})`);
 		// Teardown runs on every exit — clean, error, or thrown — and its own
 		// failure is only reported. The kill-the-driver habit means orphaned
 		// infrastructure is the common case, not the odd one.
@@ -892,7 +892,7 @@ async function runLoop(
 ): Promise<number> {
 	for (let iteration = 1; iteration <= maxIterations; iteration++) {
 		refresh();
-		if (!env.store.loop.running) {
+		if (!env.store.run.running) {
 			console.log("loop stopped");
 			return EXIT_OK;
 		}
@@ -908,14 +908,14 @@ async function runLoop(
 				env.config.plan.memory_window_tokens,
 			);
 			if (queued) {
-				console.log(`[todo-loop] notes maintenance queued: ${queued.id} — ${queued.title}`);
+				console.log(`[build] notes maintenance queued: ${queued.id} — ${queued.title}`);
 				persist();
 			}
 		}
 
 		const task = nextReady(env.store);
 		if (!task) {
-			env.store.loop.running = false;
+			env.store.run.running = false;
 			persist();
 			console.log(`queue empty after ${iteration - 1} iterations`);
 			return EXIT_OK;
@@ -925,7 +925,7 @@ async function runLoop(
 		// next task's name. A tree the loop itself chose to keep, for the very
 		// task about to run again, is not that: it is the retry's own unfinished
 		// work, and refusing to start on it would turn the carry into a halt.
-		const carried = env.store.loop.carried === task.id;
+		const carried = env.store.run.carried === task.id;
 		if (env.config.loop.checkpoint === "require-clean" && !carried && !(await isTreeClean(env.cwd, queueExcludes(env)))) {
 			const dirty = await dirtyPaths(env.cwd, queueExcludes(env));
 			const listed = dirty.slice(0, 10).join(", ") + (dirty.length > 10 ? `, and ${dirty.length - 10} more` : "");
@@ -935,14 +935,14 @@ async function runLoop(
 					`  commit it if it is work worth keeping, \`git checkout -- .\` if it is not,\n` +
 					`  or set loop.checkpoint = "commit" to let the loop sweep it into the next task's commit.`,
 			);
-			env.store.loop.running = false;
+			env.store.run.running = false;
 			persist();
 			return EXIT_ERROR;
 		}
 		if (carried) console.error(`  carrying forward ${task.id}'s unfinished work from the previous attempt`);
 
 		markDoing(env.store, task, await headCommit(env.cwd));
-		env.store.loop.iterations = iteration;
+		env.store.run.iterations = iteration;
 		persist();
 
 		const prompt = renderAssignmentPrompt(env.store, task, assignmentOptions(env, task));
@@ -962,7 +962,7 @@ async function runLoop(
 		// budget overruns are only legible against what an ordinary session
 		// costs, and run 13 recorded neither.
 		const cost = describeTelemetry(result.telemetry);
-		if (cost) console.log(`[todo-loop] session: ${cost}`);
+		if (cost) console.log(`[build] session: ${cost}`);
 		if (result.code !== 0) console.error(`pi exited ${result.code}; verifying anyway`);
 
 		refresh();
@@ -1032,8 +1032,8 @@ async function runLoop(
 				live.status = "todo";
 				live.attempts = 0;
 				live.rejections = undefined;
-				if (env.store.loop.current === live.id) env.store.loop.current = "";
-				env.store.loop.last_failure = "";
+				if (env.store.run.current === live.id) env.store.run.current = "";
+				env.store.run.last_failure = "";
 				persist();
 				if (!dryRun) await checkpoint(env, live, verdict.reason);
 				console.log(`✓ ${live.id} planned in ${timing} — ${verdict.reason}`);
@@ -1092,7 +1092,7 @@ async function runLoop(
 		});
 		if (!dryRun && env.config.loop.checkpoint !== "off") {
 			if (disposition === "carry") {
-				env.store.loop.carried = live.id;
+				env.store.run.carried = live.id;
 				live.interrupted_thinking = result.thinking?.trim() || undefined;
 				console.error("  kept the working tree: the worker ran out of clock, not out of ideas");
 			} else if (disposition === "preserve") {
@@ -1101,15 +1101,15 @@ async function runLoop(
 				// human is about to be handed the problem, and committing it leaves
 				// the tree clean for whatever the queue does next — a promoted plan
 				// has to start from an empty diff.
-				env.store.loop.carried = "";
+				env.store.run.carried = "";
 				live.interrupted_thinking = result.thinking?.trim() || undefined;
 				const subject = `${env.config.loop.commit_prefix}(${live.id}): incomplete — out of time after ${attempts} attempts`;
 				if (await commitAll(env.cwd, `${subject}\n\n${live.title}`)) {
 					console.error(`  committed the unfinished work rather than discarding it: ${subject}`);
 				}
 			} else {
-				env.store.loop.carried = "";
-				const base = env.store.loop.base_commit ?? "";
+				env.store.run.carried = "";
+				const base = env.store.run.base_commit ?? "";
 				if (await revertTo(env.cwd, base)) console.error(`  reverted the working tree to ${base.slice(0, 7)}`);
 				else console.error("  could not revert the working tree; the next iteration may refuse to start");
 			}
@@ -1153,7 +1153,7 @@ async function runLoop(
 	}
 
 	refresh();
-	env.store.loop.running = false;
+	env.store.run.running = false;
 	persist();
 	console.error(`stopped after the ${maxIterations}-iteration cap`);
 	return EXIT_ERROR;
@@ -1167,11 +1167,11 @@ export async function main(argv: string[]): Promise<number> {
 	}
 
 	const flags = parseArgs(rest);
-	// `todo run --help` used to start a real fifty-iteration run: help was only
+	// `build run --help` used to start a real fifty-iteration run: help was only
 	// ever checked as a command, and as a flag it parsed to a boolean nobody
 	// read. Discovered by accident, and it cost a queue reset.
 	// `-h` is not a `--` flag, so it parses as a positional: check the raw
-	// argument rather than the parsed one, or `todo run -h` is a fifty-iteration
+	// argument rather than the parsed one, or `build run -h` is a fifty-iteration
 	// run with "-h" for a task id.
 	if (bool(flags, "help") || rest[0] === "-h" || rest[0] === "help") {
 		console.log(USAGE);

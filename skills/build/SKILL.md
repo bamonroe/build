@@ -1,10 +1,10 @@
 ---
-name: todo-loop
-description: Set up and run the todo-loop autonomous task queue in a project — write todoloop.toml and todo.toml, choose build and test commands that gate verification, author a queue of acts and plans, and drive the loop. Use when asked to set up todo-loop, initialise a todo queue, add work to one, choose a build_command for it, or start an autonomous loop with /todo-run or `todo run`.
-compatibility: Needs the todo-loop package installed and the `todo` CLI on PATH. Node 22.18+, a git repository, and a reachable verifier model.
+name: build
+description: Set up and run the build, an autonomous task queue, in a project — write build.toml and build-queue.toml, choose build and test commands that gate verification, author a queue of acts and plans, and drive it. Use when asked to set up the build, initialise a build queue, add work to one, choose a build_command for it, or start an autonomous build with /todo-run or `build run`.
+compatibility: Needs the build package installed and the `build` CLI on PATH. Node 22.18+, a git repository, and a reachable verifier model.
 ---
 
-# todo-loop
+# build
 
 An autonomous task queue. One task per session. A task closes only when a
 *different* model — shown the diff and the test output, never the worker's own
@@ -19,8 +19,8 @@ operating manual.
 Run from the project root, which must be a git repository.
 
 ```bash
-todo init      # writes todo.toml (the queue) and todoloop.toml (models, thresholds)
-todo doctor    # checks both models are reachable, plus git and the queue shape
+build init      # writes build-queue.toml (the queue) and build.toml (models, thresholds)
+build doctor    # checks both models are reachable, plus git and the queue shape
 ```
 
 ### Choosing the build and test commands
@@ -34,7 +34,7 @@ test_command  = "node --test test/"
 ```
 
 Work them out by reading `package.json`, `Cargo.toml`, `Makefile`, or the CI
-config. Then apply both checks below. `todo doctor` warns when neither is set.
+config. Then apply both checks below. `build doctor` warns when neither is set.
 
 **Why it matters.** These run before the verifier sees anything, and a non-zero
 exit short-circuits the model call entirely. The verifier judges *intent* — it
@@ -71,10 +71,10 @@ Parents are never handed to the model; a parent's work is its children, and it
 rolls up to `done` on its own once every child is done.
 
 ```bash
-todo add api.route "Add GET /health returning 200" \
+build add api.route "Add GET /health returning 200" \
   --detail "Edit src/router.ts only. JSON body with status and uptime fields."
 
-todo add auth "Rebuild the authentication system" --level plan
+build add auth "Rebuild the authentication system" --level plan
 ```
 
 Hierarchy comes from `--parent`, or from dotted ids when it is absent
@@ -156,17 +156,17 @@ carries stale context between tasks. Never start a loop in a session being used
 for something else.
 
 In-session, the worker is **whatever model the session is on**. `models.worker`
-in `todoloop.toml` is only read by the shell driver — the extension cannot set a
+in `build.toml` is only read by the shell driver — the extension cannot set a
 model on a session it is in the middle of replacing. `/todo-run` warns when the
 two disagree, but it does not switch: use `/model` first if you meant to.
 
 **Shell driver**, one process per task:
 
 ```bash
-todo run --dry-run     # prints every prompt, calls no model, writes nothing
-todo run               # the real thing
-todo run --max 3
-todo run --model ollama/qwen3.8-27b   # override models.worker for this run
+build run --dry-run     # prints every prompt, calls no model, writes nothing
+build run               # the real thing
+build run --max 3
+build run --model ollama/qwen3.8-27b   # override models.worker for this run
 ```
 
 The dry run names the model each task would go to, so a wrong `models.worker` is
@@ -200,9 +200,9 @@ produces queue entries, not code, and this is enforced rather than requested.
 
 ## Diagnosing a stuck queue
 
-- `todo status` — the tree, plus any task flagged as having overrun its budget.
-- `todo doctor` — the same warnings plus the environment.
-- `todo reset <id>` — returns a blocked task to `todo` and clears its attempts.
+- `build status` — the tree, plus any task flagged as having overrun its budget.
+- `build doctor` — the same warnings plus the environment.
+- `build reset <id>` — returns a blocked task to `todo` and clears its attempts.
 
 A task blocked after three rejections usually means the task text was ambiguous,
 not that the model is incapable. Read the recorded failure, rewrite the
@@ -216,7 +216,7 @@ into a plan and decide its next steps itself.
 
 - Keep the verifier a *different* model from the worker. A model judging its own
   output is the weakest form of this check.
-- `todo.toml` and `todoloop.toml` are excluded from the diff the verifier sees,
+- `build-queue.toml` and `build.toml` are excluded from the diff the verifier sees,
   so the loop's own bookkeeping cannot make an empty task look productive.
 - A well-formed but useless round passes the mechanical gate. Whether a small
   model plans *well* is not something tooling can answer — read the first few

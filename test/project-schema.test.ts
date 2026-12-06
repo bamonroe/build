@@ -195,11 +195,11 @@ test("finishing a task moves it to the archive the way the project CLI does", ()
 test("the archive path comes from the queue's own header", () => {
 	assert.equal(archivePathFor("/q/TODO.toml", parseToml(TODO)), "/q/FINISHED.toml");
 	assert.equal(archivePathFor("/q/TODO.toml", parseToml(TODO), "OTHER.toml"), "/q/OTHER.toml");
-	assert.equal(archivePathFor("/q/todo.toml", {}), "/q/FINISHED.toml");
+	assert.equal(archivePathFor("/q/build-queue.toml", {}), "/q/FINISHED.toml");
 });
 
 function scratch(): string {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todoloop-project-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-project-"));
 	fs.writeFileSync(path.join(dir, "TODO.toml"), TODO);
 	fs.writeFileSync(path.join(dir, "FINISHED.toml"), FINISHED);
 	return dir;
@@ -208,17 +208,17 @@ function scratch(): string {
 test("an existing TODO.toml is adopted rather than shadowed", () => {
 	const dir = scratch();
 	assert.equal(resolveStorePath(dir), path.join(dir, "TODO.toml"));
-	// Nothing there: the loop's own default, so `todo init` still has a target.
-	const empty = fs.mkdtempSync(path.join(os.tmpdir(), "todoloop-empty-"));
-	assert.equal(resolveStorePath(empty), path.join(empty, "todo.toml"));
+	// Nothing there: the loop's own default, so `build init` still has a target.
+	const empty = fs.mkdtempSync(path.join(os.tmpdir(), "build-empty-"));
+	assert.equal(resolveStorePath(empty), path.join(empty, "build-queue.toml"));
 });
 
 test("[loop] queue picks the queue when a folder holds two", () => {
 	const dir = scratch();
-	fs.writeFileSync(path.join(dir, "todo.toml"), "");
-	assert.equal(resolveStorePath(dir, undefined, "todo.toml"), path.join(dir, "todo.toml"));
+	fs.writeFileSync(path.join(dir, "build-queue.toml"), "");
+	assert.equal(resolveStorePath(dir, undefined, "build-queue.toml"), path.join(dir, "build-queue.toml"));
 	assert.equal(resolveStorePath(dir, undefined, ""), path.join(dir, "TODO.toml"), "blank adopts");
-	assert.equal(resolveStorePath(dir, "TODO.toml", "todo.toml"), path.join(dir, "TODO.toml"), "--file wins");
+	assert.equal(resolveStorePath(dir, "TODO.toml", "build-queue.toml"), path.join(dir, "TODO.toml"), "--file wins");
 });
 
 test("bookkeeping goes to the sidecar and never into the project's file", () => {
@@ -231,13 +231,13 @@ test("bookkeeping goes to the sidecar and never into the project's file", () => 
 	// Not blocked, so this is a note about a retry rather than the queue's own
 	// `reason` field, and it belongs in the sidecar with the attempt count.
 	urgent.reason = "the route is never registered";
-	store.loop.running = true;
-	store.loop.current = "urgent";
+	store.run.running = true;
+	store.run.current = "urgent";
 	saveStore(file, store);
 
 	const written = fs.readFileSync(file, "utf8");
 	assert.ok(!written.includes("attempts"), "attempts stayed out of the task file");
-	assert.ok(!written.includes("[loop]"), "loop state stayed out of the task file");
+	assert.ok(!written.includes("[run]"), "run state stayed out of the task file");
 	assert.equal(written, TODO, "the queue is untouched by work that is not the queue's");
 
 	const sidecar = fs.readFileSync(sidecarPathFor(file), "utf8");
@@ -246,8 +246,8 @@ test("bookkeeping goes to the sidecar and never into the project's file", () => 
 	const reloaded = loadStore(file);
 	assert.equal(findTask(reloaded, "urgent")?.attempts, 2);
 	assert.equal(findTask(reloaded, "urgent")?.reason, "the route is never registered");
-	assert.equal(reloaded.loop.current, "urgent");
-	assert.equal(reloaded.loop.running, true);
+	assert.equal(reloaded.run.current, "urgent");
+	assert.equal(reloaded.run.running, true);
 });
 
 test("saving writes both files", () => {
@@ -338,7 +338,7 @@ test("rejections accumulate instead of replacing each other", () => {
 	assert.equal(recordFailure(store, lock, "the test is skipped"), 2);
 	assert.deepEqual(lock.rejections, ["no test covers it", "the test is skipped"]);
 
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todoloop-reject-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-reject-"));
 	const file = path.join(dir, "TODO.toml");
 	fs.writeFileSync(file, GATED);
 	fs.writeFileSync(path.join(dir, "FINISHED.toml"), FINISHED);
@@ -378,9 +378,9 @@ test("the carried-tree marker survives the sidecar, not just the native file", (
 	fs.writeFileSync(file, GATED);
 	fs.writeFileSync(path.join(dir, "FINISHED.toml"), FINISHED);
 	const onDisk = loadStore(file);
-	onDisk.loop.carried = "lock";
+	onDisk.run.carried = "lock";
 	saveStore(file, onDisk);
-	assert.equal(loadStore(file).loop.carried, "lock");
+	assert.equal(loadStore(file).run.carried, "lock");
 });
 
 test("blocking a task writes the reason the project's validator insists on", () => {

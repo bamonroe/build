@@ -11,7 +11,7 @@
  * in a file only it writes. The task file then only ever changes in ways the
  * project's own CLI would have made — a status, or a task moving to the archive.
  *
- * Under the native schema none of this applies: todo-loop owns that file, and
+ * Under the native schema none of this applies: the build tool owns that file, and
  * the bookkeeping stays on the task where it is easiest to read.
  */
 
@@ -34,7 +34,7 @@ export interface TaskState {
 	interrupted_thinking?: string;
 }
 
-export interface LoopState {
+export interface RunState {
 	running: boolean;
 	current: string;
 	iterations: number;
@@ -54,30 +54,30 @@ export interface LoopState {
 }
 
 export interface Sidecar {
-	loop: LoopState;
+	run: RunState;
 	tasks: Map<string, TaskState>;
 }
 
-export const SIDECAR_SUFFIX = ".todoloop-state.toml";
+export const SIDECAR_SUFFIX = ".build-state.toml";
 
 const HEADER =
-	"# todo-loop bookkeeping. Generated — the queue beside it is the source of truth.\n" +
+	"# Build bookkeeping. Generated — the queue beside it is the source of truth.\n" +
 	"#\n" +
 	"# Attempts, timings and verdicts live here rather than on the tasks because the\n" +
 	"# task file belongs to the project's own todo CLI, which rewrites it from a\n" +
 	"# fixed field list. Delete this file to forget every attempt count; nothing\n" +
 	"# about the work itself is recorded here.";
 
-export function emptyLoopState(): LoopState {
+export function emptyRunState(): RunState {
 	return { running: false, current: "", iterations: 0, base_commit: "", last_failure: "", carried: "" };
 }
 
 export function emptySidecar(): Sidecar {
-	return { loop: emptyLoopState(), tasks: new Map() };
+	return { run: emptyRunState(), tasks: new Map() };
 }
 
 /**
- * The sidecar path for a task file: `TODO.toml` → `TODO.todoloop-state.toml`.
+ * The sidecar path for a task file: `TODO.toml` → `TODO.build-state.toml`.
  *
  * Named after the queue rather than fixed, so two queues in one directory do not
  * share a state file and quietly overwrite each other's attempt counts.
@@ -100,7 +100,7 @@ function asNumber(value: unknown, fallback = 0): number {
 
 export function parseSidecar(text: string): Sidecar {
 	const doc = parseToml(text);
-	const loopTable = (doc.loop ?? {}) as Record<string, unknown>;
+	const runTable = (doc.run ?? {}) as Record<string, unknown>;
 	const rows = Array.isArray(doc.task) ? (doc.task as Record<string, unknown>[]) : [];
 
 	const tasks = new Map<string, TaskState>();
@@ -129,13 +129,13 @@ export function parseSidecar(text: string): Sidecar {
 	}
 
 	return {
-		loop: {
-			running: loopTable.running === true,
-			current: asString(loopTable.current),
-			iterations: asNumber(loopTable.iterations),
-			base_commit: asString(loopTable.base_commit),
-			last_failure: asString(loopTable.last_failure),
-			carried: asString(loopTable.carried),
+		run: {
+			running: runTable.running === true,
+			current: asString(runTable.current),
+			iterations: asNumber(runTable.iterations),
+			base_commit: asString(runTable.base_commit),
+			last_failure: asString(runTable.last_failure),
+			carried: asString(runTable.carried),
 		},
 		tasks,
 	};
@@ -172,7 +172,7 @@ export function serializeSidecar(sidecar: Sidecar): string {
 		rows.push(row);
 	}
 
-	const doc: TomlTable = { loop: { ...sidecar.loop }, task: rows };
+	const doc: TomlTable = { run: { ...sidecar.run }, task: rows };
 	return `${HEADER}\n\n${stringifyToml(doc)}`;
 }
 

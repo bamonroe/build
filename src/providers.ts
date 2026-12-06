@@ -56,7 +56,7 @@ interface RemoteProvider {
  */
 let goSessionId: string | undefined;
 function opencodeGoSession(): string {
-	goSessionId ??= `todoloop-${crypto.randomUUID()}`;
+	goSessionId ??= `build-${crypto.randomUUID()}`;
 	return goSessionId;
 }
 
@@ -120,7 +120,7 @@ export function resolveApiKey(provider: string): string | undefined {
 
 /**
  * Resolve a "provider/model" reference into something callable. Never throws:
- * an unusable reference comes back with `problem` set so `todo doctor` can
+ * an unusable reference comes back with `problem` set so `build doctor` can
  * report it as a check rather than a stack trace.
  */
 export function endpointFor(ref: string, config: Config): Endpoint {

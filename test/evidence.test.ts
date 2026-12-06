@@ -24,11 +24,11 @@ let base: string;
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
 
 before(async () => {
-	repo = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-git-"));
+	repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-git-"));
 	git("init", "-q");
 	git("config", "user.email", "test@example.com");
 	git("config", "user.name", "Test");
-	fs.writeFileSync(path.join(repo, "todo.toml"), "[loop]\nrunning = false\n");
+	fs.writeFileSync(path.join(repo, "build-queue.toml"), "[run]\nrunning = false\n");
 	fs.writeFileSync(path.join(repo, "server.ts"), "export const port = 3000;\n");
 	git("add", "-A");
 	git("commit", "-qm", "initial");
@@ -64,7 +64,7 @@ test("uncommitted edits and new files both show up", async () => {
 });
 
 test("committed work still counts against the task base", async () => {
-	await commitAll(repo, "todo(api.health): add health");
+	await commitAll(repo, "build(api.health): add health");
 	assert.equal(await isTreeClean(repo), true);
 	const { diff, files } = await collectDiff(repo, base, 20000);
 	assert.match(diff, /committed since task start/);
@@ -105,7 +105,7 @@ test("command output is captured and capped", async () => {
 	assert.equal(result.ok, true);
 	// The budget bounds the kept output; the marker explaining the cut sits on
 	// top of it, so measure the body rather than the whole string.
-	const body = result.output.split("\n").filter((line) => !line.includes("truncated by todo-loop")).join("\n");
+	const body = result.output.split("\n").filter((line) => !line.includes("truncated by the build harness")).join("\n");
 	assert.ok(Buffer.byteLength(body) <= 500, `body was ${Buffer.byteLength(body)} bytes`);
 	assert.match(result.output, /5000/);
 
@@ -116,7 +116,7 @@ test("command output is captured and capped", async () => {
 });
 
 test("a non-git directory degrades instead of throwing", async () => {
-	const plain = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-plain-"));
+	const plain = fs.mkdtempSync(path.join(os.tmpdir(), "build-plain-"));
 	const { diff, files } = await collectDiff(plain, "", 1000);
 	assert.match(diff, /not a git repository/);
 	assert.equal(files.length, 0);
@@ -124,7 +124,7 @@ test("a non-git directory degrades instead of throwing", async () => {
 });
 
 test("the queue and its config are kept out of the evidence", async () => {
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-exclude-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "build-exclude-"));
 	execFileSync("git", ["init", "-q"], { cwd: scratch });
 	execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: scratch });
 	execFileSync("git", ["config", "user.name", "T"], { cwd: scratch });
@@ -133,8 +133,8 @@ test("the queue and its config are kept out of the evidence", async () => {
 	execFileSync("git", ["commit", "-qm", "initial"], { cwd: scratch });
 
 	// Only the loop's own bookkeeping changed — that must not read as work done.
-	fs.writeFileSync(path.join(scratch, "todo.toml"), "[loop]\nrunning = true\n");
-	fs.writeFileSync(path.join(scratch, "todoloop.toml"), "[models]\nworker = \"inherit\"\n");
+	fs.writeFileSync(path.join(scratch, "build-queue.toml"), "[run]\nrunning = true\n");
+	fs.writeFileSync(path.join(scratch, "build.toml"), "[models]\nworker = \"inherit\"\n");
 
 	const bookkeepingOnly = await collectDiff(scratch, "", 10000);
 	assert.equal(bookkeepingOnly.diff, "(no changes)");
@@ -152,7 +152,7 @@ test("the queue and its config are kept out of the evidence", async () => {
 });
 
 test("a binary new file is named rather than dumped", async () => {
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-binary-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "build-binary-"));
 	execFileSync("git", ["init", "-q"], { cwd: scratch });
 	fs.writeFileSync(path.join(scratch, "blob.bin"), Buffer.from([0x00, 0x01, 0x02, 0x00]));
 	const { diff } = await collectDiff(scratch, "", 10000);
@@ -161,35 +161,35 @@ test("a binary new file is named rather than dumped", async () => {
 });
 
 test("a commit keeps its subject on one line", async () => {
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-commit-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "build-commit-"));
 	execFileSync("git", ["init", "-q"], { cwd: scratch });
 	execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: scratch });
 	execFileSync("git", ["config", "user.name", "T"], { cwd: scratch });
 	fs.writeFileSync(path.join(scratch, "greet.ts"), "export const greet = () => 'hi';\n");
 
 	const body = "The diff creates greet.ts with the correct signature.\nIt also adds a test.";
-	assert.equal(await commitAll(scratch, `todo(greet): Add a greet function\n\n${body}`), true);
+	assert.equal(await commitAll(scratch, `build(greet): Add a greet function\n\n${body}`), true);
 
 	const subject = execFileSync("git", ["log", "-1", "--format=%s"], { cwd: scratch, encoding: "utf8" }).trim();
-	assert.equal(subject, "todo(greet): Add a greet function");
+	assert.equal(subject, "build(greet): Add a greet function");
 	assert.match(execFileSync("git", ["log", "-1", "--format=%b"], { cwd: scratch, encoding: "utf8" }), /also adds a test/);
 
 	fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 test("the loop's own state file does not count as a dirty tree", async () => {
-	// The bug this pins: `todo run` writes its state file before the first
+	// The bug this pins: `build run` writes its state file before the first
 	// iteration, then checked cleanliness — so it refused to start on dirt it
 	// had just made itself, on every repo where that file was not yet committed.
-	const sidecar = path.join(repo, "TODO.todoloop-state.toml");
+	const sidecar = path.join(repo, "TODO.build-state.toml");
 	fs.writeFileSync(sidecar, "task = []\n");
 	try {
 		assert.equal(await isTreeClean(repo), false);
-		assert.equal(await isTreeClean(repo, ["TODO.todoloop-state.toml"]), true);
+		assert.equal(await isTreeClean(repo, ["TODO.build-state.toml"]), true);
 
 		// Real work alongside it still stops the loop.
 		fs.writeFileSync(path.join(repo, "server.ts"), "export const port = 4000;\n");
-		assert.equal(await isTreeClean(repo, ["TODO.todoloop-state.toml"]), false);
+		assert.equal(await isTreeClean(repo, ["TODO.build-state.toml"]), false);
 	} finally {
 		fs.rmSync(sidecar, { force: true });
 		git("checkout", "--", "server.ts");
@@ -200,16 +200,16 @@ test("loopOwnedPaths lists the queue relative to the repo, and nothing outside i
 	const owned = loopOwnedPaths(repo, [
 		path.join(repo, "TODO.toml"),
 		path.join(repo, "FINISHED.toml"),
-		path.join(repo, "TODO.todoloop-state.toml"),
-		"/somewhere/else/todo.toml",
+		path.join(repo, "TODO.build-state.toml"),
+		"/somewhere/else/build-queue.toml",
 		undefined,
 	]);
 	assert.deepEqual(owned, [
 		"TODO.toml",
 		"FINISHED.toml",
-		"TODO.todoloop-state.toml",
-		"todo.toml",
-		"todoloop.toml",
+		"TODO.build-state.toml",
+		"build-queue.toml",
+		"build.toml",
 	]);
 });
 
@@ -220,18 +220,18 @@ test("a single excluded modification still reads as clean", async () => {
 	// instead of each line shifts that path two characters and the exclusion
 	// silently stops matching.
 	await commitAll(repo, "seed the queue file");
-	fs.appendFileSync(path.join(repo, "todo.toml"), "\nrunning = true\n");
+	fs.appendFileSync(path.join(repo, "build-queue.toml"), "\nrunning = true\n");
 
 	assert.equal(await isTreeClean(repo), false);
-	assert.equal(await isTreeClean(repo, ["todo.toml"]), true);
+	assert.equal(await isTreeClean(repo, ["build-queue.toml"]), true);
 });
 
 test("an excluded file first in the list does not cover an unexcluded one after it", async () => {
 	fs.writeFileSync(path.join(repo, "src.ts"), "export const real = 1;\n");
-	assert.equal(await isTreeClean(repo, ["todo.toml"]), false);
-	assert.equal(await isTreeClean(repo, ["todo.toml", "src.ts"]), true);
+	assert.equal(await isTreeClean(repo, ["build-queue.toml"]), false);
+	assert.equal(await isTreeClean(repo, ["build-queue.toml", "src.ts"]), true);
 	fs.rmSync(path.join(repo, "src.ts"));
-	git("checkout", "--", "todo.toml");
+	git("checkout", "--", "build-queue.toml");
 });
 
 /**
@@ -240,13 +240,13 @@ test("an excluded file first in the list does not cover an unexcluded one after 
  * and a hard reset in the middle of that would be a trap for the next author.
  */
 test("reverting a rejected attempt restores the tree and lets the next one start", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-revert-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-revert-"));
 	try {
 		const run = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
 		run("init", "-q");
 		run("config", "user.email", "test@example.com");
 		run("config", "user.name", "Test");
-		fs.writeFileSync(path.join(dir, ".gitignore"), ".todoloop-state.toml\n");
+		fs.writeFileSync(path.join(dir, ".gitignore"), ".build-state.toml\n");
 		fs.writeFileSync(path.join(dir, "Band.kt"), "val bands = 5\n");
 		run("add", "-A");
 		run("commit", "-qm", "initial");
@@ -256,7 +256,7 @@ test("reverting a rejected attempt restores the tree and lets the next one start
 		// new file, and the loop's own gitignored state.
 		fs.writeFileSync(path.join(dir, "Band.kt"), "val bands = min(5, 10)\n");
 		fs.writeFileSync(path.join(dir, "BandTest.kt"), "// broken\n");
-		fs.writeFileSync(path.join(dir, ".todoloop-state.toml"), "attempts = 1\n");
+		fs.writeFileSync(path.join(dir, ".build-state.toml"), "attempts = 1\n");
 		assert.equal(await isTreeClean(dir), false);
 
 		assert.equal(await revertTo(dir, start), true);
@@ -266,7 +266,7 @@ test("reverting a rejected attempt restores the tree and lets the next one start
 		assert.equal(fs.existsSync(path.join(dir, "BandTest.kt")), false);
 		assert.equal(await headCommit(dir), start, "revert must not move HEAD");
 		assert.equal(
-			fs.existsSync(path.join(dir, ".todoloop-state.toml")),
+			fs.existsSync(path.join(dir, ".build-state.toml")),
 			true,
 			"clean without -x: losing the attempt count would defeat the retry this enables",
 		);
@@ -276,7 +276,7 @@ test("reverting a rejected attempt restores the tree and lets the next one start
 });
 
 test("revert refuses when something committed behind the loop's back", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-revert-head-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-revert-head-"));
 	try {
 		const run = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
 		run("init", "-q");
@@ -304,7 +304,7 @@ test("revert with no base commit is a no-op", async () => {
 });
 
 test("a documentation-only diff does not run the build or the tests", async () => {
-	await commitAll(repo, "todo(x): settle the tree");
+	await commitAll(repo, "build(x): settle the tree");
 	const now = await headCommit(repo);
 	fs.writeFileSync(path.join(repo, "NOTES.md"), "# Project notes\n\nAcceptance: the build is green.\n");
 
@@ -332,7 +332,7 @@ test("a documentation-only diff does not run the build or the tests", async () =
 });
 
 test("one code file in the diff is enough to run them again", async () => {
-	await commitAll(repo, "todo(x): keep the notes");
+	await commitAll(repo, "build(x): keep the notes");
 	const now = await headCommit(repo);
 	fs.appendFileSync(path.join(repo, "NOTES.md"), "\nAnd a second line.\n");
 	fs.appendFileSync(path.join(repo, "server.ts"), "export const tls = false;\n");
@@ -353,7 +353,7 @@ test("one code file in the diff is enough to run them again", async () => {
 });
 
 test("an empty diff is not documentation-only, so the commands still run", async () => {
-	await commitAll(repo, "todo(x): land the code too");
+	await commitAll(repo, "build(x): land the code too");
 	const now = await headCommit(repo);
 
 	const evidence = await gatherEvidence({
@@ -372,7 +372,7 @@ test("an empty diff is not documentation-only, so the commands still run", async
 });
 
 test("tool evidence recorded during the session reaches the verifier", async () => {
-	await commitAll(repo, "todo(x): settle before the evidence tests");
+	await commitAll(repo, "build(x): settle before the evidence tests");
 	const now = await headCommit(repo);
 	fs.appendFileSync(path.join(repo, "server.ts"), "export const ready = true;\n");
 
@@ -440,7 +440,7 @@ test("the diff gets its own budget instead of a third of the evidence budget", a
 		maxDiffBytes: 48000,
 	});
 
-	assert.doesNotMatch(evidence.diff, /truncated by todo-loop/);
+	assert.doesNotMatch(evidence.diff, /truncated by the build harness/);
 	// The end of the append has to survive: it is where sections (c) and (d) were.
 	assert.match(evidence.diff, /a fact that earlier sessions worked out\. $/m);
 
@@ -462,7 +462,7 @@ test("the diff budget is still a cap, so a self-hosted verifier cannot be floode
 		maxDiffBytes: 48000,
 	});
 
-	assert.match(evidence.diff, /truncated by todo-loop/);
+	assert.match(evidence.diff, /truncated by the build harness/);
 	assert.ok(Buffer.byteLength(evidence.diff) < 60_000, `diff was ${Buffer.byteLength(evidence.diff)} bytes`);
 
 	fs.rmSync(path.join(repo, "HUGE.md"));
@@ -471,14 +471,14 @@ test("the diff budget is still a cap, so a self-hosted verifier cannot be floode
 test("a command runs in the environment it was handed", async () => {
 	// The whole point of [env]: a project's build command sees what the project
 	// declared, not what the terminal that started the run happened to export.
-	const result = await runCommand(process.cwd(), "echo \"[$TODOLOOP_TEST_VAR]\"", 20000, 500, {
+	const result = await runCommand(process.cwd(), "echo \"[$BUILD_TEST_VAR]\"", 20000, 500, {
 		...process.env,
-		TODOLOOP_TEST_VAR: "applied",
+		BUILD_TEST_VAR: "applied",
 	});
 	assert.equal(result.ok, true);
 	assert.match(result.output, /\[applied\]/);
 
-	const without = await runCommand(process.cwd(), "echo \"[$TODOLOOP_TEST_VAR]\"", 20000, 500);
+	const without = await runCommand(process.cwd(), "echo \"[$BUILD_TEST_VAR]\"", 20000, 500);
 	assert.match(without.output, /\[\]/, "and no environment argument leaves the process's own alone");
 });
 
@@ -491,23 +491,23 @@ test("the build and test commands run in the environment the caller declared", a
 		cwd: repo,
 		baseCommit: base,
 		testCommand: "",
-		buildCommand: "echo \"[$TODOLOOP_TEST_VAR]\"",
+		buildCommand: "echo \"[$BUILD_TEST_VAR]\"",
 		requireTestsPass: false,
 		timeoutMs: 20000,
 		maxBytes: 12000,
 		maxDiffBytes: 48000,
-		env: { ...process.env, TODOLOOP_TEST_VAR: "declared" },
+		env: { ...process.env, BUILD_TEST_VAR: "declared" },
 	});
-	const build = evidence.commands.find((command) => command.command.includes("TODOLOOP_TEST_VAR"));
+	const build = evidence.commands.find((command) => command.command.includes("BUILD_TEST_VAR"));
 	assert.ok(build, "the build command ran");
 	assert.match(build.output, /\[declared\]/);
 });
 
 test("dirtyPaths names what is dirty, minus what the caller owns", async () => {
 	fs.writeFileSync(path.join(repo, "server.ts"), "changed again\n");
-	fs.writeFileSync(path.join(repo, "todo.toml"), '[loop]\nrunning = true\n');
+	fs.writeFileSync(path.join(repo, "build-queue.toml"), '[run]\nrunning = true\n');
 	const paths = await dirtyPaths(repo);
 	assert.ok(paths.includes("server.ts"));
-	assert.ok(paths.includes("todo.toml"));
-	assert.ok(!(await dirtyPaths(repo, ["todo.toml"])).includes("todo.toml"), "the queue is the loop's own churn");
+	assert.ok(paths.includes("build-queue.toml"));
+	assert.ok(!(await dirtyPaths(repo, ["build-queue.toml"])).includes("build-queue.toml"), "the queue is the loop's own churn");
 });

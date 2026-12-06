@@ -1,4 +1,4 @@
-# Managed by todo-loop. Order is priority order; the loop always takes
+# Managed by build. Order is priority order; the loop always takes
 # the first incomplete leaf. Hierarchy comes from an explicit `parent = "id"`,
 # or from dotted ids (a.b is under a) when parent is absent.
 #
@@ -8,7 +8,7 @@
 #   epic   a spanning feature; break it into scopes and tasks
 # An epic spawns scopes, a scope spawns tasks, a task spawns code.
 
-[loop]
+[run]
 running = false
 current = ""
 iterations = 0

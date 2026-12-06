@@ -1,7 +1,7 @@
 /**
  * The two on-disk shapes a task file can have, and how to read either one.
  *
- * todo-loop grew its own `todo.toml`, but it is far more often pointed at a
+ * the build tool grew its own `build-queue.toml`, but it is far more often pointed at a
  * queue a project already keeps — and the whole value of the loop is that it
  * works the *real* backlog rather than a copy of it. So the schema is detected
  * from the file rather than declared, and every write goes back out in the shape
@@ -9,7 +9,7 @@
  *
  * Two schemas are recognised:
  *
- * - **native** — todo-loop's own. `detail`, `todo/doing/done/blocked`, priority
+ * - **native** — the build tool's own. `detail`, `todo/doing/done/blocked`, priority
  *   is the order of the array, and everything the loop records lives on the task.
  * - **project** — the shape produced by a project's own todo CLI (see
  *   `docs/project-schema.md`). `description`, `active/in-progress/blocked` with
@@ -19,7 +19,7 @@
  * The project schema's own writer emits a fixed field list and silently drops
  * anything else, so the loop's bookkeeping cannot live on the task there. It
  * goes to a sidecar instead — see src/sidecar.ts. That is the single fact that
- * makes todo-loop a guest in someone else's file rather than a squatter in it.
+ * makes the build tool a guest in someone else's file rather than a squatter in it.
  */
 
 import { isTable, type TomlTable } from "./toml.ts";

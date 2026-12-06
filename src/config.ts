@@ -1,5 +1,5 @@
 /**
- * todoloop.toml — every model choice and threshold in one file.
+ * build.toml — every model choice and threshold in one file.
  * Missing file is fine; the defaults below are the whole contract.
  */
 
@@ -15,7 +15,7 @@ export interface Config {
 		 * model and only warns when the two disagree. "inherit" leaves whatever pi
 		 * is already configured to use.
 		 *
-		 * `todo --provider` and `todo --model` override it for a single run, so the
+		 * `build --provider` and `build --model` override it for a single run, so the
 		 * default here is a starting point rather than a commitment.
 		 *
 		 * An ollama tag like `qwen3.8-27b:52k` passes through `--model` intact: pi
@@ -102,7 +102,7 @@ export interface Config {
 		 *
 		 * Measured before adding this: four Android tool definitions cost ~670
 		 * tokens, 1.2% of a 56,320-token window. The key does not exist to save
-		 * context — it exists so todoloop.toml is the one place that says what a
+		 * context — it exists so build.toml is the one place that says what a
 		 * project *is*: its packages, its commands, its lifecycle.
 		 */
 		packages: string[];
@@ -152,7 +152,7 @@ export interface Config {
 	 * `RESERVED_ENV` names cannot be set from here: they are how the driver
 	 * talks to its own extension, and a project that overwrote one would break
 	 * the loop in a way that looks like a model failure. Declaring one is kept
-	 * in the parsed config so `todo doctor` has something to point at, and
+	 * in the parsed config so `build doctor` has something to point at, and
 	 * dropped by `childEnv` so it cannot take effect.
 	 */
 	env: Record<string, string>;
@@ -197,7 +197,7 @@ export interface Config {
 		checkpoint: "commit" | "require-clean" | "off";
 		/**
 		 * The queue file, relative to the folder; blank adopts an existing
-		 * TODO.toml or todo.toml. --file and TODOLOOP_FILE override it.
+		 * TODO.toml or build-queue.toml. --file and BUILD_FILE override it.
 		 */
 		queue: string;
 		commit_prefix: string;
@@ -228,7 +228,7 @@ export interface Config {
 		 * and added nothing: "look first" had no bound, so step zero never ended.
 		 * A planner that cannot settle a question in this many calls is holding a
 		 * research act, not a question it is about to answer. Counts inspection
-		 * only — the todo tools are free, since writing items is the point.
+		 * only — the build tools are free, since writing items is the point.
 		 */
 		look_budget: number;
 		/**
@@ -326,7 +326,7 @@ export interface Config {
 		 *
 		 * This is here because a local verifier does *not* go through pi: in a
 		 * session the extension calls it through pi's model registry, which
-		 * applies `~/.pi/agent/models.json`, but `todo complete` from the command
+		 * applies `~/.pi/agent/models.json`, but `build complete` from the command
 		 * line has no session and no registry, so it talks to the server itself.
 		 * Whatever tuning models.json carries is invisible on that path, and the
 		 * two paths would otherwise disagree about the same model.
@@ -397,7 +397,7 @@ export const DEFAULT_CONFIG: Config = {
 		plan_timeout_ms: 0,
 		checkpoint: "require-clean",
 		queue: "",
-		commit_prefix: "todo",
+		commit_prefix: "build",
 		on_silent_stop: "halt",
 	},
 	plan: {
@@ -430,7 +430,7 @@ export const DEFAULT_CONFIG: Config = {
 	},
 };
 
-export const DEFAULT_CONFIG_FILE = "todoloop.toml";
+export const DEFAULT_CONFIG_FILE = "build.toml";
 
 type Plain = Record<string, unknown>;
 
@@ -503,7 +503,7 @@ export function parseConfig(text: string): Config {
 
 	const workerTimeout = Math.max(0, pickNumber(loop, "worker_timeout_ms", DEFAULT_CONFIG.loop.worker_timeout_ms));
 	// `decompose_timeout_ms` was this key's name while the levels were a ladder.
-	// Still read, so an existing todoloop.toml does not silently lose its budget.
+	// Still read, so an existing build.toml does not silently lose its budget.
 	const planTimeout = Math.max(
 		0,
 		pickNumber(loop, "plan_timeout_ms", pickNumber(loop, "decompose_timeout_ms", DEFAULT_CONFIG.loop.plan_timeout_ms)),
@@ -596,7 +596,7 @@ export function parseConfig(text: string): Config {
 }
 
 export function loadConfig(cwd: string, file?: string): Config {
-	const target = file ?? process.env.TODOLOOP_CONFIG ?? DEFAULT_CONFIG_FILE;
+	const target = file ?? process.env.BUILD_CONFIG ?? DEFAULT_CONFIG_FILE;
 	const resolved = path.isAbsolute(target) ? target : path.join(cwd, target);
 	if (!fs.existsSync(resolved)) return DEFAULT_CONFIG;
 	return parseConfig(fs.readFileSync(resolved, "utf8"));
@@ -605,13 +605,13 @@ export function loadConfig(cwd: string, file?: string): Config {
 /**
  * Variables the driver owns, which a project's `[env]` may not set.
  *
- * TODOLOOP_DRIVER tells the extension which side of the loop it is on; get it
+ * BUILD_DRIVER tells the extension which side of the loop it is on; get it
  * wrong and a session drives the loop it is running inside, committing every
- * task twice. TODOLOOP_EVIDENCE_FILE is where a worker's tool results are
- * recorded for the verifier. TODOLOOP_CONFIG decides which file this config
+ * task twice. BUILD_EVIDENCE_FILE is where a worker's tool results are
+ * recorded for the verifier. BUILD_CONFIG decides which file this config
  * came from, so a config that set it would be choosing its own successor.
  */
-export const RESERVED_ENV = ["TODOLOOP_DRIVER", "TODOLOOP_EVIDENCE_FILE", "TODOLOOP_CONFIG"];
+export const RESERVED_ENV = ["BUILD_DRIVER", "BUILD_EVIDENCE_FILE", "BUILD_CONFIG"];
 
 /** Reserved names a project declared anyway — reported, never applied. */
 export function reservedEnv(config: Config): string[] {

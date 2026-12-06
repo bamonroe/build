@@ -1,4 +1,4 @@
-# todo-loop configuration. Every value here has a default; delete what you
+# Build configuration. Every value here has a default; delete what you
 # don't need to change.
 
 [models]
@@ -6,7 +6,7 @@
 # the loop uses whatever model the pi session is already on, and /todo-run says
 # so when the two disagree.
 #
-# `todo --provider <name>` and `todo --model <id>` override this for one run, so
+# `build --provider <name>` and `build --model <id>` override this for one run, so
 # trying another model does not mean editing the file.
 #
 # "inherit" uses pi's own configured default instead.
@@ -30,7 +30,7 @@ worker = "openai-codex/gpt-6-luna"
 #
 # Hosted is usually right on a single GPU. A local verifier has to share VRAM
 # with the worker, and if they do not both fit, every verification evicts the
-# worker and you pay two model loads per task — run `todo doctor` to see whether
+# worker and you pay two model loads per task — run `build doctor` to see whether
 # yours fit. The cost of going hosted is that the task text, the changed file
 # list and the diff are sent to the provider, and the call is metered.
 #
@@ -90,11 +90,11 @@ max_iterations = 50
 # tangled history you find later.
 checkpoint = "require-clean"
 # The queue file, relative to this folder. Blank adopts an existing TODO.toml or
-# todo.toml, in that order; name one when the folder holds both, such as a
-# project TODO.toml beside the todo.toml an interview wrote. --file and
-# TODOLOOP_FILE override it.
+# build-queue.toml, in that order; name one when the folder holds both, such as a
+# project TODO.toml beside the build-queue.toml an interview wrote. --file and
+# BUILD_FILE override it.
 queue = ""
-commit_prefix = "todo"
+commit_prefix = "build"
 # A run that ends without calling todo_complete never advances the queue.
 # halt: stop and wait for a human. retry: re-issue the task in a fresh session,
 # still bounded by verify.max_attempts.
@@ -114,7 +114,7 @@ max_files = 5
 
 # What to do when a task overruns its budget — too many files, compaction firing
 # inside a single task, or the worker using its whole clock without finishing.
-#   warn    record it on the task; `todo doctor` and `todo status` show it
+#   warn    record it on the task; `build doctor` and `build status` show it
 #   promote turn it into a scope so the next pass breaks it down
 #   off     ignore
 # "promote" acts only on a task that is oversized *and* has spent every attempt.
@@ -140,8 +140,8 @@ on_overflow = "warn"
 # with the dollar sign intact. The commands run under `bash -lc` and can expand
 # whatever they like there.
 #
-# TODOLOOP_DRIVER, TODOLOOP_EVIDENCE_FILE and TODOLOOP_CONFIG belong to the
-# driver. Setting one here is ignored, and `todo doctor` says so.
+# BUILD_DRIVER, BUILD_EVIDENCE_FILE and BUILD_CONFIG belong to the
+# driver. Setting one here is ignored, and `build doctor` says so.
 # [env]
 # PI_ANDROID_PROJECT = "/srv/myapp"
 
@@ -154,7 +154,7 @@ keep_full_turns = 3
 stub_min_bytes = 2000
 # Cap on how much bash/grep/read output enters context at all. Pi's built-in
 # 50KB limit is far too generous for a 27B; 2048 was too small (it cut workers'
-# own files). The memory file (plan.memory_file) is never capped. `todo doctor`
+# own files). The memory file (plan.memory_file) is never capped. `build doctor`
 # warns when a project pins this below the default.
 tool_output_max_bytes = 8192
 
@@ -177,7 +177,7 @@ base_url = "http://localhost:11434/v1"
 # Sampling for a *local* verifier, sent on the wire.
 #
 # In a pi session the verifier goes through pi's model registry, which applies
-# whatever ~/.pi/agent/models.json says. `todo complete` from the command line
+# whatever ~/.pi/agent/models.json says. `build complete` from the command line
 # has no session and no registry, so it talks to the server directly and none of
 # that tuning applies. These values are that tuning, stated where the CLI path
 # can see it. If you tune the model in models.json, mirror it here.

@@ -22,7 +22,7 @@ import {
 } from "../src/store.ts";
 
 const sample = `
-[loop]
+[run]
 running = true
 current = "a.one"
 iterations = 2
@@ -111,8 +111,8 @@ test("a blocked child reopens a rolled-up parent", () => {
 test("blocking stops the loop", () => {
 	const store = parseStore(sample);
 	markBlocked(store, store.tasks[1], "missing spec");
-	assert.equal(store.loop.running, false);
-	assert.equal(store.loop.current, "");
+	assert.equal(store.run.running, false);
+	assert.equal(store.run.current, "");
 	assert.equal(store.tasks[1].reason, "missing spec");
 });
 
@@ -121,7 +121,7 @@ test("failures accumulate and are remembered across sessions", () => {
 	assert.equal(recordFailure(store, store.tasks[1], "no tests"), 2);
 	const reloaded = parseStore(serializeStore(store));
 	assert.equal(reloaded.tasks[1].attempts, 2);
-	assert.equal(reloaded.loop.last_failure, "no tests");
+	assert.equal(reloaded.run.last_failure, "no tests");
 });
 
 test("serializes and reparses without drift", () => {
@@ -149,17 +149,17 @@ test("tolerates a missing or malformed queue gracefully", () => {
 
 test("claiming a fresh task clears the last failure", () => {
 	const store = parseStore(sample);
-	store.loop.last_failure = "from an earlier task";
+	store.run.last_failure = "from an earlier task";
 	markDoing(store, store.tasks[2], "abc123");
-	assert.equal(store.loop.last_failure, "");
-	assert.equal(store.loop.base_commit, "abc123");
+	assert.equal(store.run.last_failure, "");
+	assert.equal(store.run.base_commit, "abc123");
 });
 
 test("retrying the same task keeps the rejection reason", () => {
 	const store = parseStore(sample);
 	recordFailure(store, store.tasks[1], "the route is never registered");
 	markDoing(store, store.tasks[1], "abc123");
-	assert.equal(store.loop.last_failure, "the route is never registered");
+	assert.equal(store.run.last_failure, "the route is never registered");
 });
 
 /**
@@ -248,18 +248,18 @@ test("a killed attempt's reasoning survives a save and a reload", () => {
 
 test("the carried-tree marker survives a save and a reload", () => {
 	const store = parseStore(killed);
-	store.loop.carried = "a";
-	assert.equal(parseStore(serializeStore(store)).loop.carried, "a");
+	store.run.carried = "a";
+	assert.equal(parseStore(serializeStore(store)).run.carried, "a");
 });
 
 test("finishing the work drops the reasoning and the marker", () => {
 	// Otherwise they follow the id into the archive and are written out on every
 	// save from then on.
 	const store = parseStore(killed);
-	store.loop.carried = "a";
+	store.run.carried = "a";
 	markDone(store, store.tasks[0], "shipped");
 	assert.equal(store.tasks[0].interrupted_thinking, undefined);
-	assert.equal(store.loop.carried, "");
+	assert.equal(store.run.carried, "");
 });
 
 test("blocking keeps the reasoning, because that is what a human reads", () => {
@@ -270,10 +270,10 @@ test("blocking keeps the reasoning, because that is what a human reads", () => {
 
 test("promotion drops it, since nobody will implement that act now", () => {
 	const store = parseStore(killed);
-	store.loop.carried = "a";
+	store.run.carried = "a";
 	promoteToPlan(store, store.tasks[0], "too big");
 	assert.equal(store.tasks[0].interrupted_thinking, undefined);
-	assert.equal(store.loop.carried, "");
+	assert.equal(store.run.carried, "");
 });
 
 test("an act may carry its own file budget, and only an act", () => {

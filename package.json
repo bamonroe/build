@@ -1,14 +1,14 @@
 {
-	"name": "todo-loop",
+	"name": "build",
 	"version": "0.1.0",
 	"private": true,
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/bamonroe/todo-loop.git"
+		"url": "git+https://github.com/bamonroe/build.git"
 	},
-	"homepage": "https://github.com/bamonroe/todo-loop#readme",
-	"description": "Autonomous todo loop for the pi coding agent: one task per session, verified before it closes.",
+	"homepage": "https://github.com/bamonroe/build#readme",
+	"description": "Autonomous task queue for the pi coding agent: one task per session, verified before it closes.",
 	"keywords": [
 		"pi-package"
 	],
@@ -22,7 +22,7 @@
 		]
 	},
 	"bin": {
-		"todo": "./bin/todo"
+		"build": "./bin/build"
 	},
 	"scripts": {
 		"test": "node --test test/"

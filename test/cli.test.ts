@@ -15,7 +15,7 @@ const cli = path.join(import.meta.dirname, "..", "src", "cli.ts");
 
 let workspace: string;
 
-async function todo(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+async function build(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
 	try {
 		const { stdout, stderr } = await run("node", ["--experimental-strip-types", cli, ...args, "--cwd", workspace], {
 			cwd: workspace,
@@ -28,7 +28,7 @@ async function todo(...args: string[]): Promise<{ code: number; stdout: string; 
 }
 
 before(() => {
-	workspace = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-test-"));
+	workspace = fs.mkdtempSync(path.join(os.tmpdir(), "build-test-"));
 });
 
 after(() => {
@@ -36,30 +36,30 @@ after(() => {
 });
 
 test("init writes both files", async () => {
-	const result = await todo("init");
+	const result = await build("init");
 	assert.equal(result.code, 0);
-	assert.ok(fs.existsSync(path.join(workspace, "todoloop.toml")));
-	assert.ok(fs.existsSync(path.join(workspace, "todo.toml")));
+	assert.ok(fs.existsSync(path.join(workspace, "build.toml")));
+	assert.ok(fs.existsSync(path.join(workspace, "build-queue.toml")));
 
 	// Turn off git and the model call for the rest of the run.
-	const config = fs.readFileSync(path.join(workspace, "todoloop.toml"), "utf8");
+	const config = fs.readFileSync(path.join(workspace, "build.toml"), "utf8");
 	fs.writeFileSync(
-		path.join(workspace, "todoloop.toml"),
+		path.join(workspace, "build.toml"),
 		config.replace("enabled = true", "enabled = false").replace('checkpoint = "commit"', 'checkpoint = "off"'),
 	);
-	fs.writeFileSync(path.join(workspace, "todo.toml"), '[loop]\nrunning = false\n');
+	fs.writeFileSync(path.join(workspace, "build-queue.toml"), '[run]\nrunning = false\n');
 });
 
 test("add, status and next", async () => {
-	assert.equal((await todo("add", "api", "Build the API")).code, 0);
-	assert.equal((await todo("add", "api.health", "Add a health endpoint", "--detail", "Return 200.")).code, 0);
-	assert.equal((await todo("add", "api.metrics", "Add metrics")).code, 0);
+	assert.equal((await build("add", "api", "Build the API")).code, 0);
+	assert.equal((await build("add", "api.health", "Add a health endpoint", "--detail", "Return 200.")).code, 0);
+	assert.equal((await build("add", "api.metrics", "Add metrics")).code, 0);
 
-	const status = await todo("status");
+	const status = await build("status");
 	assert.match(status.stdout, /api: Build the API/);
 	assert.match(status.stdout, /3 todo/);
 
-	const json = JSON.parse((await todo("status", "--json")).stdout);
+	const json = JSON.parse((await build("status", "--json")).stdout);
 	assert.deepEqual(
 		json.tasks.map((t: { id: string; depth: number; status: string }) => `${t.id}:${t.depth}:${t.status}`),
 		["api:0:todo", "api.health:1:todo", "api.metrics:1:todo"],
@@ -67,95 +67,95 @@ test("add, status and next", async () => {
 	assert.equal(json.tasks[1].parent, "api");
 	assert.equal(json.tasks[0].text, "Build the API");
 	assert.equal(json.counts.todo, 3);
-	assert.equal(json.queue.file, "todo.toml");
+	assert.equal(json.queue.file, "build-queue.toml");
 	assert.equal(json.loop.running, false);
 	assert.equal(json.stuck, false);
 
-	const next = await todo("next", "--id");
+	const next = await build("next", "--id");
 	assert.equal(next.stdout.trim(), "api.health");
 
-	const prompt = await todo("next");
+	const prompt = await build("next");
 	assert.match(prompt.stdout, /Working within: api: Build the API/);
 	assert.match(prompt.stdout, /Return 200\./);
 });
 
 test("duplicate ids are rejected", async () => {
-	const result = await todo("add", "api.health", "Again");
+	const result = await build("add", "api.health", "Again");
 	assert.equal(result.code, 1);
 	assert.match(result.stderr, /already exists/);
 });
 
 test("start claims the leftmost leaf", async () => {
-	assert.equal((await todo("start")).code, 0);
-	const store = loadStore(path.join(workspace, "todo.toml"));
-	assert.equal(store.loop.current, "api.health");
+	assert.equal((await build("start")).code, 0);
+	const store = loadStore(path.join(workspace, "build-queue.toml"));
+	assert.equal(store.run.current, "api.health");
 	assert.equal(store.tasks[1].status, "doing");
 });
 
 test("complete closes the task and rolls the parent up", async () => {
-	assert.equal((await todo("complete", "api.health", "added", "/health")).code, 0);
-	assert.equal((await todo("complete", "api.metrics", "added", "metrics")).code, 0);
-	const store = loadStore(path.join(workspace, "todo.toml"));
+	assert.equal((await build("complete", "api.health", "added", "/health")).code, 0);
+	assert.equal((await build("complete", "api.metrics", "added", "metrics")).code, 0);
+	const store = loadStore(path.join(workspace, "build-queue.toml"));
 	assert.equal(store.tasks[0].status, "done");
 	assert.equal(store.tasks[1].summary, "added /health");
 });
 
 test("next exits 3 when the queue is empty", async () => {
-	const result = await todo("next");
+	const result = await build("next");
 	assert.equal(result.code, 3);
 });
 
 test("block then reset", async () => {
-	await todo("add", "docs", "Write the README");
-	assert.equal((await todo("block", "docs", "needs", "a", "spec")).code, 0);
-	assert.equal((await todo("next")).code, 3);
-	assert.equal((await todo("reset", "docs")).code, 0);
-	assert.equal((await todo("next", "--id")).stdout.trim(), "docs");
+	await build("add", "docs", "Write the README");
+	assert.equal((await build("block", "docs", "needs", "a", "spec")).code, 0);
+	assert.equal((await build("next")).code, 3);
+	assert.equal((await build("reset", "docs")).code, 0);
+	assert.equal((await build("next", "--id")).stdout.trim(), "docs");
 });
 
 test("run --dry-run drives the queue without launching a model", async () => {
-	const before = loadStore(path.join(workspace, "todo.toml"));
-	const result = await todo("run", "--dry-run", "--max", "5");
+	const before = loadStore(path.join(workspace, "build-queue.toml"));
+	const result = await build("run", "--dry-run", "--max", "5");
 	assert.equal(result.code, 0);
 	assert.match(result.stdout, /would run pi \(.+\) with prompt/);
 	assert.match(result.stdout, /queue empty/);
 
 	// A dry run prints prompts. It used to also mark every task done, which made
 	// previewing a queue destroy it — and would commit a dirty tree on the way.
-	const after = loadStore(path.join(workspace, "todo.toml"));
+	const after = loadStore(path.join(workspace, "build-queue.toml"));
 	assert.deepEqual(
 		after.tasks.map((task) => `${task.id}=${task.status}`),
 		before.tasks.map((task) => `${task.id}=${task.status}`),
 	);
-	assert.equal(after.loop.running, before.loop.running);
+	assert.equal(after.run.running, before.run.running);
 });
 
 test("a dry run names the model the real run would use", async () => {
 	// Which model the loop is about to spend tokens on is otherwise invisible
 	// until it has spent them.
-	const configured = await todo("run", "--dry-run", "--max", "1");
+	const configured = await build("run", "--dry-run", "--max", "1");
 	assert.match(configured.stdout, /would run pi \(openai-codex\/gpt-6-luna\) with prompt/);
 
-	const overridden = await todo("run", "--dry-run", "--max", "1", "--model", "ollama/qwen3.8-27b");
+	const overridden = await build("run", "--dry-run", "--max", "1", "--model", "ollama/qwen3.8-27b");
 	assert.match(overridden.stdout, /would run pi \(ollama\/qwen3\.8-27b\) with prompt/);
 
 	// --provider alone re-points the configured model at another host.
-	const rehosted = await todo("run", "--dry-run", "--max", "1", "--provider", "opencode");
+	const rehosted = await build("run", "--dry-run", "--max", "1", "--provider", "opencode");
 	assert.match(rehosted.stdout, /would run pi \(opencode\/gpt-6-luna\) with prompt/);
 });
 
 test("--dry-run previews a planning round as a planning round", async () => {
-	assert.equal((await todo("add", "auth", "Rebuild the authentication system", "--level", "plan")).code, 0);
+	assert.equal((await build("add", "auth", "Rebuild the authentication system", "--level", "plan")).code, 0);
 	// The plan is last in the queue, so the dry run has to walk to it.
-	const result = await todo("run", "--dry-run", "--max", "20");
+	const result = await build("run", "--dry-run", "--max", "20");
 	assert.match(result.stdout, /plan next steps for — auth/);
 	assert.match(result.stdout, /You are \*\*not\*\* implementing this/);
 	// Still untouched afterwards.
-	assert.equal(loadStore(path.join(workspace, "todo.toml")).tasks.at(-1)?.status, "todo");
+	assert.equal(loadStore(path.join(workspace, "build-queue.toml")).tasks.at(-1)?.status, "todo");
 });
 
 test("unknown commands report usage", async () => {
-	const result = await todo("frobnicate");
+	const result = await build("frobnicate");
 	assert.equal(result.code, 1);
 	assert.match(result.stderr, /unknown command/);
 });
@@ -174,10 +174,10 @@ test("a BLOCKED declaration is recognised in the worker's output", async () => {
 });
 
 test("stop halts the loop between tasks", async () => {
-	const store = path.join(workspace, "todo.toml");
+	const store = path.join(workspace, "build-queue.toml");
 	fs.writeFileSync(store, fs.readFileSync(store, "utf8").replace("running = false", "running = true"));
-	assert.equal((await todo("stop")).code, 0);
-	assert.equal(loadStore(store).loop.running, false);
+	assert.equal((await build("stop")).code, 0);
+	assert.equal(loadStore(store).run.running, false);
 });
 
 test("the worker is launched with project-local files trusted", () => {
@@ -224,16 +224,16 @@ async function planningRound(
 	script: string,
 	options: { loop?: string; extraTasks?: string; atomic?: string; verify?: string } = {},
 ): Promise<{ store: ReturnType<typeof loadStore>; stdout: string; stderr: string }> {
-	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-round-"));
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-round-"));
 	const bin = path.join(repo, "bin");
 	fs.mkdirSync(bin);
 	fs.writeFileSync(
-		path.join(repo, "todoloop.toml"),
+		path.join(repo, "build.toml"),
 		`[models]\nworker = "ollama/fake"\nverifier = "ollama/fake"\n\n[loop]\ncheckpoint = "off"\n${options.loop ?? ""}${options.atomic ?? ""}${options.verify ?? ""}`,
 	);
 	fs.writeFileSync(
-		path.join(repo, "todo.toml"),
-		`[loop]\nrunning = false\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "eq"\ntitle = "Build the equalizer"\nlevel = "plan"\nstatus = "todo"\nattempts = 0\n${options.extraTasks ?? ""}`,
+		path.join(repo, "build-queue.toml"),
+		`[run]\nrunning = false\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "eq"\ntitle = "Build the equalizer"\nlevel = "plan"\nstatus = "todo"\nattempts = 0\n${options.extraTasks ?? ""}`,
 	);
 	// The fake worker writes this round's items exactly as a real one would.
 	fs.writeFileSync(path.join(bin, "pi"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
@@ -244,7 +244,7 @@ async function planningRound(
 		{ cwd: repo, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } },
 	).catch((error: { stdout?: string; stderr?: string }) => error);
 
-	return { store: loadStore(path.join(repo, "todo.toml")), stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+	return { store: loadStore(path.join(repo, "build-queue.toml")), stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
 /** The lines a real pi emits in `--mode json`, for a fake one to echo. */
@@ -269,7 +269,7 @@ test("the driver reads a JSON session, and logs what it cost", async () => {
 
 	// Run 13 recorded nothing but "exceeded its budget" for ten killed sessions.
 	// An ordinary session's cost is what makes an overrun legible at all.
-	assert.match(stdout, /\[todo-loop\] session: 1 tool call \(bash×1\), 1 turn, 31k context \/ 900 out/);
+	assert.match(stdout, /\[build\] session: 1 tool call \(bash×1\), 1 turn, 31k context \/ 900 out/);
 	assert.match(stdout, /→ bash \.\/gradlew assembleDebug/, "the tool calls stream as they happen");
 	assert.doesNotMatch(stdout, /"type":"tool_execution_start"/, "and the raw events do not");
 	assert.notEqual(store.tasks.find((t) => t.id === "eq.wire")?.status, "blocked");
@@ -348,7 +348,7 @@ test("an accepted planning round leaves the plan ready for its next round", asyn
 	// "doing" here means the accept path mutated a detached copy: the plan is
 	// left mid-flight and never comes back, which silently ends re-entrancy.
 	assert.equal(plan?.status, "todo", "the plan goes back in the queue for its next round");
-	assert.equal(store.loop.current, "");
+	assert.equal(store.run.current, "");
 });
 
 test("a rejected planning round records the attempt against the plan", async () => {
@@ -361,7 +361,7 @@ test("a rejected planning round records the attempt against the plan", async () 
 
 	const plan = store.tasks.find((t) => t.id === "eq");
 	assert.equal(plan?.attempts, 1, "the failed round is counted");
-	assert.ok(store.loop.last_failure, "and the reason is kept for the retry prompt");
+	assert.ok(store.run.last_failure, "and the reason is kept for the retry prompt");
 });
 
 test("a round cut off after landing good items keeps them and continues next round", async () => {
@@ -480,16 +480,16 @@ test("one rejection does not promote an oversized act while attempts remain", as
  * — the precise failure this channel exists to prevent, inverted.
  */
 test("each session starts with an empty evidence file", async () => {
-	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-stale-"));
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-stale-"));
 	const bin = path.join(repo, "bin");
 	fs.mkdirSync(bin);
 	fs.writeFileSync(
-		path.join(repo, "todoloop.toml"),
+		path.join(repo, "build.toml"),
 		'[models]\nworker = "ollama/fake"\nverifier = "ollama/fake"\n\n[loop]\ncheckpoint = "off"\n',
 	);
 	fs.writeFileSync(
-		path.join(repo, "todo.toml"),
-		'[loop]\nrunning = false\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "eq"\ntitle = "Build the equalizer"\nlevel = "plan"\nstatus = "todo"\nattempts = 0\n',
+		path.join(repo, "build-queue.toml"),
+		'[run]\nrunning = false\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "eq"\ntitle = "Build the equalizer"\nlevel = "plan"\nstatus = "todo"\nattempts = 0\n',
 	);
 	fs.writeFileSync(path.join(bin, "pi"), "#!/bin/sh\ntrue\n", { mode: 0o755 });
 
@@ -568,7 +568,7 @@ async function killedAttempt(): Promise<{ repo: string; stderr: string; prompts:
 	// The fake pi and its transcript live *outside* the repo. Anything they
 	// write inside it is a dirty tree before the first iteration even starts,
 	// and the gate under test would fire for the wrong reason.
-	const work = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-carry-"));
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), "build-carry-"));
 	const repo = path.join(work, "repo");
 	const bin = path.join(work, "bin");
 	fs.mkdirSync(repo);
@@ -579,12 +579,12 @@ async function killedAttempt(): Promise<{ repo: string; stderr: string; prompts:
 	await run("git", ["config", "user.name", "t"], { cwd: repo });
 
 	fs.writeFileSync(
-		path.join(repo, "todoloop.toml"),
+		path.join(repo, "build.toml"),
 		'[models]\nworker = "ollama/fake"\nverifier = "ollama/fake"\n\n[loop]\ncheckpoint = "require-clean"\nworker_timeout_ms = 2000\n',
 	);
 	fs.writeFileSync(
-		path.join(repo, "todo.toml"),
-		'[loop]\nrunning = false\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "sliders"\ntitle = "Write the band sliders"\nlevel = "act"\nkind = "code"\nstatus = "todo"\nattempts = 0\n',
+		path.join(repo, "build-queue.toml"),
+		'[run]\nrunning = false\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "sliders"\ntitle = "Write the band sliders"\nlevel = "act"\nkind = "code"\nstatus = "todo"\nattempts = 0\n',
 	);
 	await run("git", ["add", "-A"], { cwd: repo });
 	await run("git", ["commit", "-qm", "start"], { cwd: repo });
@@ -638,7 +638,7 @@ test("the retry is handed the tree and the thoughts of the attempt before it", a
 });
 
 test("asking for help never starts a run", async () => {
-	// `todo run --help` used to start a real fifty-iteration loop: help was
+	// `build run --help` used to start a real fifty-iteration loop: help was
 	// checked as a command and ignored as a flag. It cost a queue reset.
 	for (const flag of ["--help", "-h"]) {
 		// Its own timeout, not the suite's: the failure this guards against is a
@@ -648,13 +648,13 @@ test("asking for help never starts a run", async () => {
 			cwd: workspace,
 			timeout: 20_000,
 		});
-		assert.match(stdout, /todo — autonomous todo loop/, `${flag} prints usage`);
+		assert.match(stdout, /build — autonomous task queue/, `${flag} prints usage`);
 		assert.doesNotMatch(stdout + stderr, /iteration|plan next steps/i, `${flag} started a run`);
 	}
 });
 
 test("a refusal to start on a dirty tree says which files and what to do", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-dirty-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-dirty-"));
 	try {
 		execFileSync("git", ["init", "-q"], { cwd: dir });
 		execFileSync("git", ["config", "user.email", "t@example.com"], { cwd: dir });
@@ -665,12 +665,12 @@ test("a refusal to start on a dirty tree says which files and what to do", async
 		fs.writeFileSync(path.join(dir, "seed.txt"), "two\n");
 		fs.writeFileSync(path.join(dir, "stray.kt"), "fun main() {}\n");
 		fs.writeFileSync(
-			path.join(dir, "todoloop.toml"),
+			path.join(dir, "build.toml"),
 			'[verify]\nenabled = false\n[loop]\ncheckpoint = "require-clean"\n',
 		);
 		fs.writeFileSync(
-			path.join(dir, "todo.toml"),
-			'[loop]\nrunning = false\n\n[[task]]\nid = "a"\ntitle = "Do the thing"\n',
+			path.join(dir, "build-queue.toml"),
+			'[run]\nrunning = false\n\n[[task]]\nid = "a"\ntitle = "Do the thing"\n',
 		);
 
 		const { stderr } = await run("node", ["--experimental-strip-types", cli, "run", "--cwd", dir, "--max", "1"], {
@@ -688,12 +688,12 @@ test("a refusal to start on a dirty tree says which files and what to do", async
 });
 
 test("the prompt a wide act is handed names its own budget", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-budget-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-budget-"));
 	try {
-		fs.writeFileSync(path.join(dir, "todoloop.toml"), "[atomic]\nmax_files = 5\n");
+		fs.writeFileSync(path.join(dir, "build.toml"), "[atomic]\nmax_files = 5\n");
 		fs.writeFileSync(
-			path.join(dir, "todo.toml"),
-			'[loop]\nrunning = false\n\n[[task]]\nid = "wide"\ntitle = "Scaffold the project"\nmax_files = 13\n',
+			path.join(dir, "build-queue.toml"),
+			'[run]\nrunning = false\n\n[[task]]\nid = "wide"\ntitle = "Scaffold the project"\nmax_files = 13\n',
 		);
 		const { stdout } = await run("node", ["--experimental-strip-types", cli, "next", "--cwd", dir], { cwd: dir });
 		// Rendering the project's 5 here would tell a worker its correct diff is

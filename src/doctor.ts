@@ -1,5 +1,5 @@
 /**
- * `todo doctor` — the checks that are cheaper to run than to discover halfway
+ * `build doctor` — the checks that are cheaper to run than to discover halfway
  * through an overnight loop.
  *
  * The one that matters most on a single GPU: if the worker and the verifier
@@ -546,7 +546,7 @@ export function envChecks(config: Config, exists: (path: string) => boolean = fs
 /**
  * Caps a project pins below today's default.
  *
- * A project's todoloop.toml is copied from the template of its day and keeps
+ * A project's build.toml is copied from the template of its day and keeps
  * that day's numbers after the default moves. AI desktop still pinned
  * `tool_output_max_bytes = 2048` long after the default went to 8192 for
  * handing workers 39% of their own files, and its research act paid for it.

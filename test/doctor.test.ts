@@ -298,10 +298,10 @@ test("doctor says what the project env will and will not do", () => {
 	assert.deepEqual(plain.map((check) => check.level), ["ok"]);
 	assert.match(plain[0].detail, /PI_ANDROID_PROJECT/);
 
-	const reserved = envChecks(parseConfig('[env]\nTODOLOOP_DRIVER = "session"\n'), () => true);
+	const reserved = envChecks(parseConfig('[env]\nBUILD_DRIVER = "session"\n'), () => true);
 	const warned = reserved.filter((check) => check.level === "warn");
 	assert.equal(warned.length, 1, "declaring a driver variable is silently ignored otherwise");
-	assert.match(warned[0].detail, /TODOLOOP_DRIVER/);
+	assert.match(warned[0].detail, /BUILD_DRIVER/);
 
 	// The fake says only absolute paths exist, so the guard that stops a plain
 	// value like "release" being checked as a path has to be doing real work.
@@ -344,24 +344,24 @@ test("the overflow advice does not recommend a setting the project already has o
 });
 
 test("doctor names the files that make the tree dirty", async () => {
-	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "todo-loop-doctor-"));
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-doctor-"));
 	try {
 		const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
 		git("init", "-q");
 		git("config", "user.email", "test@example.com");
 		git("config", "user.name", "Test");
-		fs.writeFileSync(path.join(repo, "todo.toml"), "[loop]\nrunning = false\n");
+		fs.writeFileSync(path.join(repo, "build-queue.toml"), "[run]\nrunning = false\n");
 		git("add", "-A");
 		git("commit", "-qm", "initial");
 
 		const config = parseConfig("");
-		assert.equal(levelOf(await gitChecks(repo, config, ["todo.toml"]), "git"), "ok");
+		assert.equal(levelOf(await gitChecks(repo, config, ["build-queue.toml"]), "git"), "ok");
 
 		// A stray binary a worker left behind is exactly the case: the message
 		// has to name it, because nothing else in the run will.
 		fs.writeFileSync(path.join(repo, ".tmp_screenshot.png"), "not really a png");
-		fs.writeFileSync(path.join(repo, "todo.toml"), "[loop]\nrunning = true\n");
-		const checks = await gitChecks(repo, config, ["todo.toml"]);
+		fs.writeFileSync(path.join(repo, "build-queue.toml"), "[run]\nrunning = true\n");
+		const checks = await gitChecks(repo, config, ["build-queue.toml"]);
 		assert.equal(levelOf(checks, "git"), "fail");
 		const detail = detailOf(checks, "git") ?? "";
 		assert.match(detail, /\.tmp_screenshot\.png/);

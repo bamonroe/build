@@ -1,7 +1,7 @@
 /**
- * todo-loop — an autonomous todo loop for pi.
+ * build — an autonomous task queue for pi.
  *
- * One task per session. The queue lives in todo.toml because the session is
+ * One task per session. The queue lives in build-queue.toml because the session is
  * replaced on every advance, so conversation-embedded state would not survive.
  * Completion is an explicit tool call that has to get past a verifier which
  * never sees the worker's own account of what it did.
@@ -11,7 +11,7 @@
  *   /todo-status    show the queue
  *   /todo-advance   internal: archive and start the next task
  *
- * Load with:  pi -e /path/to/todo-loop/extension/index.ts
+ * Load with:  pi -e /path/to/build/extension/index.ts
  */
 
 import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -171,8 +171,8 @@ export default function (pi: ExtensionAPI) {
 	let initialised = false;
 
 	/**
-	 * True when this session was spawned by the shell driver (`todo run` or
-	 * bin/todo-loop.sh), which sets TODOLOOP_DRIVER=shell.
+	 * True when this session was spawned by the shell driver (`build run` or
+	 * bin/build-loop.sh), which sets BUILD_DRIVER=shell.
 	 *
 	 * Both drivers read the same `loop.running` flag, so without this the
 	 * extension tries to drive a loop the driver is already driving: the task is
@@ -180,7 +180,7 @@ export default function (pi: ExtensionAPI) {
 	 * replace a print mode session, which throws a stale-context error. One loop,
 	 * one owner.
 	 */
-	const shellDriven = process.env.TODOLOOP_DRIVER === "shell";
+	const shellDriven = process.env.BUILD_DRIVER === "shell";
 
 	/** Did an agent run actually happen in this session? Guards the silent-stop check. */
 	let sawAgentStart = false;
@@ -206,7 +206,7 @@ export default function (pi: ExtensionAPI) {
 	 * evidence about a task has no business being committed as part of it.
 	 */
 	const evidencePath = (): string => {
-		evidenceFile = evidenceFile ?? process.env.TODOLOOP_EVIDENCE_FILE ?? evidenceFilePath(cwd);
+		evidenceFile = evidenceFile ?? process.env.BUILD_EVIDENCE_FILE ?? evidenceFilePath(cwd);
 		return evidenceFile;
 	};
 
@@ -254,11 +254,11 @@ export default function (pi: ExtensionAPI) {
 
 	const say = (ctx: ExtensionContext, message: string, level: "info" | "warning" | "error" = "info"): void => {
 		if (ctx.hasUI) ctx.ui.notify(message, level);
-		else console.log(`[todo-loop] ${message}`);
+		else console.log(`[build] ${message}`);
 	};
 
 	const activeTask = (store: Store): Task | undefined =>
-		store.loop.current ? findTask(store, store.loop.current) : undefined;
+		store.run.current ? findTask(store, store.run.current) : undefined;
 
 	/**
 	 * The verifier runs as a nested call inside the tool, not as its own session.
@@ -358,10 +358,10 @@ export default function (pi: ExtensionAPI) {
 	 */
 	const startNext = async (ctx: ExtensionCommandContext): Promise<void> => {
 		const store = read();
-		if (!store.loop.running) return;
+		if (!store.run.running) return;
 
-		if (store.loop.iterations >= config.loop.max_iterations) {
-			store.loop.running = false;
+		if (store.run.iterations >= config.loop.max_iterations) {
+			store.run.running = false;
 			write(store);
 			say(ctx, `Stopped at the ${config.loop.max_iterations}-iteration cap.`, "warning");
 			return;
@@ -369,8 +369,8 @@ export default function (pi: ExtensionAPI) {
 
 		const task = nextReady(store);
 		if (!task) {
-			store.loop.running = false;
-			store.loop.current = "";
+			store.run.running = false;
+			store.run.current = "";
 			write(store);
 			const stats = counts(store);
 			say(ctx, `Queue empty — ${stats.done} done, ${stats.blocked} blocked.`);
@@ -378,21 +378,21 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		if (config.loop.checkpoint === "require-clean" && !(await isTreeClean(cwd, ownedPaths(store)))) {
-			store.loop.running = false;
+			store.run.running = false;
 			write(store);
 			say(ctx, "Working tree is dirty and checkpoint = require-clean. Commit or stash, then /todo-run.", "error");
 			return;
 		}
 
 		markDoing(store, task, await headCommit(cwd));
-		store.loop.iterations += 1;
+		store.run.iterations += 1;
 		write(store);
 
 		// Everything the replacement session needs must be plain data captured
 		// before the switch — the old pi and ctx throw once the session is gone.
 		const kickoff = renderAssignmentPrompt(store, task, {
 			mode: "tool",
-			lastFailure: store.loop.last_failure,
+			lastFailure: store.run.last_failure,
 			rejections: task.rejections,
 			attempts: task.attempts,
 			maxAttempts: config.verify.max_attempts,
@@ -409,7 +409,7 @@ export default function (pi: ExtensionAPI) {
 			// can carry them in from a shell-driver run that was stopped, and the
 			// retry deserves them whichever driver picks it up.
 			interruptedThinking: task.interrupted_thinking,
-			carriedWork: store.loop.carried === task.id,
+			carriedWork: store.run.carried === task.id,
 			testCommand: config.verify.test_command,
 		});
 
@@ -449,7 +449,7 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.registerCommand("todo-run", {
-		description: "Work todo.toml until the queue is empty",
+		description: "Work build-queue.toml until the queue is empty",
 		handler: async (args, ctx) => {
 			init(ctx);
 			const store = read();
@@ -458,9 +458,9 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			noteWorkerModel(ctx);
-			store.loop.running = true;
-			store.loop.iterations = 0;
-			if (args.trim() === "--fresh") store.loop.last_failure = "";
+			store.run.running = true;
+			store.run.iterations = 0;
+			if (args.trim() === "--fresh") store.run.last_failure = "";
 			write(store);
 			await startNext(ctx);
 		},
@@ -474,25 +474,25 @@ export default function (pi: ExtensionAPI) {
 			// session for this to replace — attempting it throws a stale-context
 			// error once the print mode session is on its way out.
 			if (shellDriven) return;
-			if (!read().loop.running) return;
+			if (!read().run.running) return;
 			await ctx.waitForIdle();
 			await startNext(ctx);
 		},
 	});
 
 	pi.registerCommand("todo-stop", {
-		description: "Stop the todo loop",
+		description: "Stop the build",
 		handler: async (_args, ctx) => {
 			init(ctx);
 			const store = read();
-			store.loop.running = false;
+			store.run.running = false;
 			write(store);
 			say(ctx, "Loop stopped. The current task keeps its progress.");
 		},
 	});
 
 	pi.registerCommand("todo-status", {
-		description: "Show the todo queue",
+		description: "Show the build queue",
 		handler: async (_args, ctx) => {
 			init(ctx);
 			const store = read();
@@ -502,10 +502,10 @@ export default function (pi: ExtensionAPI) {
 				"",
 				`${stats.done} done · ${stats.todo} todo · ${stats.doing} in progress · ${stats.blocked} blocked` +
 					(stats.pending_breakdowns ? ` · ${stats.pending_breakdowns} awaiting breakdown` : ""),
-				`loop ${store.loop.running ? "running" : "stopped"} · iteration ${store.loop.iterations}` +
-					(store.loop.current ? ` · current ${store.loop.current}` : ""),
+				`loop ${store.run.running ? "running" : "stopped"} · iteration ${store.run.iterations}` +
+					(store.run.current ? ` · current ${store.run.current}` : ""),
 			];
-			if (store.loop.last_failure) lines.push(`last failure: ${store.loop.last_failure}`);
+			if (store.run.last_failure) lines.push(`last failure: ${store.run.last_failure}`);
 			say(ctx, lines.join("\n"));
 		},
 	});
@@ -514,7 +514,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerTool({
 		name: "todo_complete",
-		label: "Complete Todo",
+		label: "Complete Task",
 		description:
 			"Mark the assigned task complete. Only call this when the work is actually finished — the change is verified against the diff and the test output before it is accepted.",
 		promptSnippet: "Call todo_complete when the assigned task is done.",
@@ -554,7 +554,7 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			lastVerifierUsage = undefined;
-			const verdict = await runVerification(ctx, task, store.loop.base_commit);
+			const verdict = await runVerification(ctx, task, store.run.base_commit);
 			const usage = lastVerifierUsage;
 
 			if (verdict.pass) {
@@ -570,8 +570,8 @@ export default function (pi: ExtensionAPI) {
 					task.status = "todo";
 					task.attempts = 0;
 					task.rejections = undefined;
-					if (store.loop.current === task.id) store.loop.current = "";
-					store.loop.last_failure = "";
+					if (store.run.current === task.id) store.run.current = "";
+					store.run.last_failure = "";
 					write(store);
 					await checkpoint(task, params.summary);
 					pi.sendUserMessage("/todo-advance", { deliverAs: "followUp", expandPromptTemplates: true });
@@ -653,7 +653,7 @@ export default function (pi: ExtensionAPI) {
 	 * The queue was write-only before this: todo_add, todo_block and
 	 * todo_complete, with no way to look at anything. A worker that wants to know
 	 * whether a neighbouring task already covers something therefore reaches for
-	 * the file — observed in the wild as `awk '/id = "eq.add-system/...' todo.toml`
+	 * the file — observed in the wild as `awk '/id = "eq.add-system/...' build-queue.toml`
 	 * — which costs tokens to compose, tokens to read back, and lands whole
 	 * sibling details in a window that cannot afford them.
 	 *
@@ -672,10 +672,10 @@ export default function (pi: ExtensionAPI) {
 	 */
 	pi.registerTool({
 		name: "todo_read",
-		label: "Read Todo",
+		label: "Read Queue",
 		description:
 			"Look at the assigned task, or list its parent, children or siblings. Relations return titles and status only. Use it to orient, or to check for a duplicate before todo_add.",
-		promptSnippet: "Use todo_read to see the assigned task or list neighbouring tasks; never read todo.toml directly.",
+		promptSnippet: "Use todo_read to see the assigned task or list neighbouring tasks; never read build-queue.toml directly.",
 		parameters: Type.Object({
 			relation: Type.Optional(
 				Type.Union(
@@ -750,7 +750,7 @@ export default function (pi: ExtensionAPI) {
 	 */
 	pi.registerTool({
 		name: "todo_add",
-		label: "Add Todo",
+		label: "Add Task",
 		description:
 			"Add one of this planning round's next steps. Call once per item, the moment you decide it. Only use this while working a plan.",
 		promptSnippet: "While planning, write each next step down with todo_add as you decide it.",
@@ -902,7 +902,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerTool({
 		name: "todo_block",
-		label: "Block Todo",
+		label: "Block Task",
 		description:
 			"Declare the assigned task impossible as written — missing information, a broken precondition, or a contradiction. This halts the loop for a human.",
 		promptSnippet: "Call todo_block if the assigned task cannot be done as written.",
@@ -933,8 +933,8 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		init(ctx);
 		const store = read();
-		if (store.loop.running && store.loop.current) {
-			say(ctx, `todo-loop: working ${store.loop.current} (iteration ${store.loop.iterations}).`);
+		if (store.run.running && store.run.current) {
+			say(ctx, `build: working ${store.run.current} (iteration ${store.run.iterations}).`);
 		}
 	});
 
@@ -951,10 +951,10 @@ export default function (pi: ExtensionAPI) {
 	pi.on("before_agent_start", async (event, ctx) => {
 		init(ctx);
 		const store = read();
-		if (!store.loop.running) return;
+		if (!store.run.running) return;
 		const task = activeTask(store);
 		if (!task) return;
-		return { systemPrompt: `${event.systemPrompt}\n\n${renderPinnedTask(store, task, store.loop.last_failure)}` };
+		return { systemPrompt: `${event.systemPrompt}\n\n${renderPinnedTask(store, task, store.run.last_failure)}` };
 	});
 
 	/**
@@ -998,7 +998,7 @@ export default function (pi: ExtensionAPI) {
 	 */
 	pi.on("context", async (event, ctx) => {
 		init(ctx);
-		if (!read().loop.running) return;
+		if (!read().run.running) return;
 
 		const usage = ctx.getContextUsage();
 		const window = usage?.contextWindow ?? ctx.model?.contextWindow;
@@ -1054,7 +1054,7 @@ export default function (pi: ExtensionAPI) {
 	 * verifiable and survives the session ending.
 	 *
 	 * Only plans are metered. An act is *supposed* to read the repository, and
-	 * the todo tools are never counted in either case, since writing items down
+	 * the build tools are never counted in either case, since writing items down
 	 * is the behaviour being bought.
 	 */
 	const spendLook = (store: Store, toolName: string): string | undefined => {
@@ -1077,7 +1077,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_result", async (event, ctx) => {
 		init(ctx);
 		const store = read();
-		if (!store.loop.running) return;
+		if (!store.run.running) return;
 
 		const nudge = spendLook(store, event.toolName);
 		const text = textOf(event.content);
@@ -1092,7 +1092,7 @@ export default function (pi: ExtensionAPI) {
 		let body = text ?? "";
 		if (oversize) {
 			const share = HEAD_SHARE.get(event.toolName) ?? DEFAULT_HEAD_SHARE;
-			spillDir = spillDir ?? mkdtempSync(join(tmpdir(), "todo-loop-"));
+			spillDir = spillDir ?? mkdtempSync(join(tmpdir(), "build-"));
 			const file = join(spillDir, `${event.toolName}-${Date.now()}.txt`);
 			try {
 				writeFileSync(file, text as string);
@@ -1112,7 +1112,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_before_compact", async (event, ctx) => {
 		init(ctx);
 		const store = read();
-		if (!store.loop.running) return;
+		if (!store.run.running) return;
 		const task = activeTask(store);
 		if (!task) return;
 
@@ -1121,7 +1121,7 @@ export default function (pi: ExtensionAPI) {
 		// on it at verification time.
 		compactedThisTask = true;
 
-		const files = await changedFiles(cwd, store.loop.base_commit);
+		const files = await changedFiles(cwd, store.run.base_commit);
 		const planning = assignmentFor(task) === "plan";
 		const summary = [
 			"# Task state carried across compaction",
@@ -1136,7 +1136,7 @@ export default function (pi: ExtensionAPI) {
 							.join(", ") || "(none yet)"
 					}`
 				: `files_touched: ${files.length ? files.join(", ") : "(none yet)"}`,
-			`last_failure:  ${store.loop.last_failure || "(none)"}`,
+			`last_failure:  ${store.run.last_failure || "(none)"}`,
 			"",
 			planning
 				? "Do not re-add items that are already listed above. Finish by calling todo_complete."
@@ -1170,7 +1170,7 @@ export default function (pi: ExtensionAPI) {
 		if (!sawAgentStart) return;
 
 		const store = read();
-		if (!store.loop.running) return;
+		if (!store.run.running) return;
 		const task = activeTask(store);
 		if (!task) return;
 
@@ -1189,7 +1189,7 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 
-		store.loop.running = false;
+		store.run.running = false;
 		write(store);
 		say(ctx, `Loop halted: ${task.id} ended without calling todo_complete.`, "error");
 	});
