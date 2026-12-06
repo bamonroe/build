@@ -1,7 +1,7 @@
 # Prior art: harnesses that make limited models do more
 
 A survey, written 2026-11-23, of what other people have built that resembles
-interrogate + todo-loop, and what of it is worth borrowing. It starts with a review
+interview + build, and what of it is worth borrowing. It starts with a review
 of our own design, because the comparison only means something against that.
 
 How sure each claim is: entries marked **(checked)** were confirmed by web search
@@ -16,19 +16,19 @@ unknown date. Treat them as rough.
 The whole pipeline, as it stands:
 
 ```
-interrogate  ──►  SPEC.md  ──►  todo.toml (one root plan)  ──►  todo run
+interview  ──►  SPEC.md  ──►  build-queue.toml (one root plan)  ──►  build run
 (one question,     (requirements          (plans re-enter;       (one pi -p process
  a suggested        tagged checkable       acts write one diff)    per item, verified)
  answer, a clock)   or good-faith)
 ```
 
-- **interrogate** (`~/pi/interrogate`) asks one question per turn, about one
+- **interview** (`~/pi/interview`) asks one question per turn, about one
   decision. Every question carries the interviewer's own suggestion, and an
   unanswered question is recorded as an *assumption*, marked as one in the spec. A
   closing review judges whether the answers are enough to build. An optional
   respondent model answers from the owner's notes, so the owner sees only what the
   notes leave open.
-- **todo-loop** runs each item in a fresh `pi -p` process, so a context clear is a
+- **The build** runs each item in a fresh `pi -p` process, so a context clear is a
   process exit. Its items are of two kinds, set by `level`:
   - an **act** writes one diff and gets one verdict;
   - a **plan** decides only the next few steps, and comes back for another round
@@ -81,8 +81,8 @@ interrogate  ──►  SPEC.md  ──►  todo.toml (one root plan)  ──►
    `openai-codex/gpt-6-luna`. Projects that pin the local model still test the
    original idea. Runs on the default do not.
 7. **Housekeeping** (from `findings.md` → Still open):
-   - the worker prompt still shows the `todo add` CLI form, but the tool the model
-     has is `todo_add`;
+   - the worker prompt still shows the `build add` CLI form, but the tool the model
+     has is `build_add`;
    - `eval/` has never been run;
    - run 10 changed two prompts at once, so their effects can't be told apart.
 
@@ -118,7 +118,7 @@ Two harness causes make it worse:
    that cannot ask you anything" composes the whole thing before writing any of
    it. The economics block (`0e049f0`) tells the model not to draft *code* in
    reasoning. It says nothing about prose.
-2. **The project pins an outdated output cap.** The project's `todoloop.toml` sets
+2. **The project pins an outdated output cap.** The project's `build.toml` sets
    `tool_output_max_bytes = 2048`. The default is now 8192, raised because 2048
    handed a worker 39% of its own files (config.ts). `NOTES.md` was 4,020 bytes, so
    every read was cut, and attempt 1 read it, or tried to, six times. The same
@@ -140,7 +140,7 @@ engine (§4.1) would not have unstuck either of them. The fixes are in the harne
   output-token cap while you were reasoning, before you wrote anything; write
   findings to the file as you go". Then the retry gets a different prompt from the
   attempt that failed.
-- **Let `todo doctor` flag stale caps.** It could warn when a project pins
+- **Let `build doctor` flag stale caps.** It could warn when a project pins
   `tool_output_max_bytes` below the default.
 - **Also consider:** raising `maxTokens` for the worker model, which only moves the
   cliff, and breaking an inventory over many directories into one research act
@@ -150,18 +150,18 @@ engine (§4.1) would not have unstuck either of them. The fixes are in the harne
 
 ## 3. The field
 
-### 3.1 Interview first: the closest to interrogate
+### 3.1 Interview first: the closest to interview
 
 - **interview-me / grill-me skills (Addy Osmani's agent-skills)** (checked).
   Interview skills that ask one question at a time, each with a proposed answer
-  the user reacts to, until about 95% confidence. This is interrogate's core idea,
+  the user reacts to, until about 95% confidence. This is interview's core idea,
   without the clock, the respondent model, the assumption ledger or the handoff.
   <https://github.com/addyosmani/agent-skills>
 - **Kiro (AWS) spec mode** (checked). Writes `requirements.md` in EARS form ("WHEN
   ... THE SYSTEM SHALL ..."), then `design.md` and `tasks.md`. It can analyse the
   requirements for ambiguity, gaps and conflicts *before* design, and runs
   independent tasks in parallel. That analysis pass is the nearest commercial
-  match to "a spec that needs no guessing", and the one piece interrogate lacks.
+  match to "a spec that needs no guessing", and the one piece interview lacks.
   <https://kiro.dev/docs/specs/>
 - **SpecBench (Red Hat / MIT-IBM)** (checked). A research paper on an interactive
   agent that interviews a user to draft a spec sheet, with a benchmark. By
@@ -182,7 +182,7 @@ engine (§4.1) would not have unstuck either of them. The fixes are in the harne
   <https://github.com/bmad-code-org/BMAD-METHOD>
 - **Taskmaster / claude-task-master** (checked). Parses a PRD into tasks with
   dependencies, complexity scores and subtasks, and now has a `loop` command that
-  runs Claude Code per task. It is the only one shaped enough like todo-loop to
+  runs Claude Code per task. It is the only one shaped enough like the build to
   *replace* it. But it decomposes the whole PRD up front with a strong model,
   which is the failure §5b of the design notes documents, and it has no
   mechanical gate or cross-model verifier. MIT with a Commons Clause.
@@ -196,7 +196,7 @@ engine (§4.1) would not have unstuck either of them. The fixes are in the harne
 - **The Ralph loop (Geoffrey Huntley)** (checked). A bash loop that feeds the same
   prompt to a fresh agent process again and again, with state only in files and
   git (a PRD, a progress file). It is now on the Thoughtworks Technology Radar.
-  todo-loop is a far more structured Ralph: re-entrant plans, a cross-model
+  The build is a far more structured Ralph: re-entrant plans, a cross-model
   verifier and mechanical gates.
   <https://ghuntley.com/ralph/>
 - **Anthropic's Ralph plugin for Claude Code** (checked). Keeps the agent going
@@ -247,14 +247,14 @@ engine (§4.1) would not have unstuck either of them. The fixes are in the harne
   "done". <https://www.wwt.com/blog/building-agent-systems-on-small-local-models>
 - **Constrained decoding.** Outlines, llama.cpp GBNF grammars, guidance and
   XGrammar force output to match a schema. Ollama exposes this as `format` with a
-  JSON schema. It would make plan rounds, verdicts and interrogate's turns
+  JSON schema. It would make plan rounds, verdicts and interview's turns
   unparseable-proof. Whether pi can pass a schema through per call is not yet
   known. <https://github.com/dottxt-ai/outlines>, <https://github.com/mlc-ai/xgrammar>
 - **DSPy.** Optimises prompts and few-shot examples against a metric. It could
   tune the act and plan prompts against `scripts/turn-cost.ts` numbers, but needs
   an eval set first, which is `eval/`. <https://dspy.ai>
 - **Test-time compute.** Self-consistency, best-of-N with a verifier, Reflexion's
-  retry with the failure attached. todo-loop already does the last one. Best-of-N
+  retry with the failure attached. The build already does the last one. Best-of-N
   is costly at 10 to 12 tokens a second.
 - **Planner/executor patterns.** ReWOO, LLMCompiler (plan a task graph once, run
   it) and Tree-of-Thoughts. They are the up-front planning that §5b moved away
@@ -268,7 +268,7 @@ Nobody surveyed has solved this better. The popular tools (Spec Kit, BMAD,
 Taskmaster, Ralph) put a strong model in front, plan the whole project up front,
 and accept the agent's word. The research results (NVIDIA, Harness-Bench, the
 tool-count and masking studies) agree with what our runs measured rather than
-going beyond it. There is no project to adopt in place of todo-loop. These pieces
+going beyond it. There is no project to adopt in place of the build. These pieces
 can be lifted in whole:
 
 ### 4.1 For web research: a research engine as a tool
@@ -278,7 +278,7 @@ them.
 
 - **GPT Researcher.** A planner splits a question into sub-questions. Each is
   searched, scraped and summarised in its own small context, then a writer combines
-  the summaries into a cited report. That is todo-loop's decomposition applied to
+  the summaries into a cited report. That is the build's decomposition applied to
   research. It supports Ollama, local documents as a source, and runs as a CLI or
   MCP server. It is the strongest candidate to wrap as a worker tool.
 - **Stanford STORM.** Asks questions from several simulated points of view, builds
@@ -292,7 +292,7 @@ them.
 investigations. It matters as soon as an act needs outside knowledge, such as
 whether an Android API can do something.
 
-### 4.2 For interrogate
+### 4.2 For interview
 
 - **A spec analysis pass**, like Kiro's: before handoff, a call over `SPEC.md` that
   lists ambiguities, contradictions and requirements that can't be met on the
@@ -303,7 +303,7 @@ whether an Android API can do something.
   stated end to end ("WHEN the user opens the EQ screen THE SYSTEM SHALL label each
   band in Hz") gives the planner an acceptance test that spans both units.
 
-### 4.3 For todo-loop
+### 4.3 For the build
 
 - **Schema-constrained output** for plan rounds and verdicts, via Ollama's `format`.
   First check whether pi can pass it.
@@ -319,12 +319,12 @@ whether an Android API can do something.
 
 Done 2026-11-23:
 
-- §2 fixes in todo-loop: research acts write each finding as they go
+- §2 fixes in the build: research acts write each finding as they go
   (`634e666`); a rejection after an output-cap stop says so (`f1f0fc0`); the
   memory file is never capped on read (`7d20981`); the template's cap matches
-  the 8192 default and `todo doctor` flags a stale pin (`d36204c`);
+  the 8192 default and `build doctor` flags a stale pin (`d36204c`);
   `scripts/turn-cost.ts` counts output-cap stops.
-- §4.2 in interrogate (`de1088b`, local only, as that repo has no remote):
+- §4.2 in interview (`de1088b`, local only, as that repo has no remote):
   checkable requirements in EARS form, and a closing review that counts
   contradictions, impossibilities and untestable answers as gaps.
 - A bench to measure all of it: `/side_hustle/sky-bench`, a sky almanac web

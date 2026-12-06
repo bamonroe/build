@@ -1,4 +1,4 @@
-% todo-loop architecture: the context and memory model.
+% build architecture: the context and memory model.
 % Build with: latexmk -pdf context.tex   (or make -C docs/architecture)
 \documentclass[11pt,a4paper]{article}
 
@@ -37,7 +37,7 @@
 \newcommand{\file}[1]{\texttt{#1}}
 \newcommand{\key}[1]{\texttt{#1}}
 
-\title{\textbf{todo-loop: the context and memory model}}
+\title{\textbf{build: the context and memory model}}
 \author{Architecture notes}
 \date{21 September 2026}
 
@@ -46,7 +46,7 @@
 
 \begin{abstract}
 \noindent
-todo-loop runs an unattended build as a sequence of single-task sessions, each
+The build tool runs an unattended build as a sequence of single-task sessions, each
 verified by a different model than the one that did the work. Its central
 engineering problem is not planning and not verification --- it is context: a
 27B worker with a 56{,}320-token window has to make progress on a project far
@@ -73,7 +73,7 @@ A run is one long-lived driver process and a sequence of short-lived session
 processes.
 
 \begin{description}[leftmargin=1.5em,style=nextline]
-  \item[The driver] \file{src/cli.ts}, invoked as \texttt{todo run}. A Node
+  \item[The driver] \file{src/cli.ts}, invoked as \texttt{build run}. A Node
   process that survives the whole run --- 7\,h\,38\,m in run~13. It owns the
   queue, decides which task is next, spawns a worker, applies the verdict,
   commits or reverts, and keeps count. It holds no model and uses no GPU.
@@ -95,7 +95,7 @@ there by design.
 
 \subsection{One task per session is the primary context mechanism}
 
-The strongest context control in todo-loop is not a hook or a budget. It is the
+The strongest context control in the build is not a hook or a budget. It is the
 decision that each task gets its own operating-system process, and that the
 process exits when the task ends.
 
@@ -160,7 +160,7 @@ Five channels, and no others.
 \textbf{Channel} & \textbf{Where} & \textbf{What it carries} \\
 \midrule
 \endhead
-The queue & \file{todo.toml} & Task tree, statuses, and the \key{detail} text
+The queue & \file{build-queue.toml} & Task tree, statuses, and the \key{detail} text
 that is the next worker's entire briefing. \\
 \addlinespace
 The memory file & \file{NOTES.md} (\key{plan.memory\_file}) & Durable findings
@@ -169,10 +169,10 @@ in the worker's own words. Read by every session, appended by any. \\
 The repository & git & The work itself. Also the verifier's evidence, via
 \texttt{diff}. \\
 \addlinespace
-The sidecar & \file{*.todoloop-state.toml} & Attempts, timings, rejections.
+The sidecar & \file{*.build-state.toml} & Attempts, timings, rejections.
 Loop bookkeeping, never shown to a model except as \key{last\_failure}. \\
 \addlinespace
-The evidence file & \file{\$TMPDIR/todo-loop-evidence-*.md} & Output of tools
+The evidence file & \file{\$TMPDIR/build-evidence-*.md} & Output of tools
 named in \key{verify.evidence\_tools}, captured as they ran. Truncated at the
 start of every session. \\
 \bottomrule
@@ -298,7 +298,7 @@ detail:        <the task's detail text>
 attempt:       <n> of <max_attempts>
 files_touched: <changed files>        (or added_this_round for a plan)
 last_failure:  <reason>
-Finish by calling todo_complete. Re-read any file you need; the
+Finish by calling build_complete. Re-read any file you need; the
 exploration that got you here is gone.
 \end{lstlisting}
 
@@ -368,7 +368,7 @@ has a window too and a runaway generated file should not be able to fill it.
 Truncation markers now name their own author and their own size:
 
 \begin{lstlisting}
-[... truncated by todo-loop: showing the first 4000 of 21536 bytes;
+[... truncated by the build harness: showing the first 4000 of 21536 bytes;
  17536 bytes (81%) were dropped to fit the evidence budget, not
  omitted by the implementer ...]
 \end{lstlisting}
@@ -462,7 +462,7 @@ decision rather than a quality one.
 
 It also explains the \key{[ollama]} config block's existence. A local verifier
 invoked through a session goes via pi's model registry and picks up
-\file{models.json}; \texttt{todo complete} from the command line has no session
+\file{models.json}; \texttt{build complete} from the command line has no session
 and no registry, so it talks to the server directly. The block exists so those
 two paths cannot disagree about the same model. Its defaults are Qwen's own
 thinking-mode recommendation, and the trap worth naming is that
@@ -525,7 +525,7 @@ they were features.
   (\file{siblingTitles}). A sibling's full record would pull far more into the
   window than it returns.
   \item \textbf{The queue file itself.} Workers get a rendered prompt, not
-  \file{todo.toml}. A fifty-task tree is not a briefing.
+  \file{build-queue.toml}. A fifty-task tree is not a briefing.
   \item \textbf{\key{project.setup\_command} and \key{teardown\_command}.} Run by
   the driver around the run. The model never sees them; it finds the emulator
   already booted.

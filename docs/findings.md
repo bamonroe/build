@@ -1,4 +1,4 @@
-# todo-loop harness findings
+# Build harness findings
 
 What running the loop against a real project has taught us about the harness
 around it. The project under test is an Android graphic equalizer at
@@ -307,9 +307,9 @@ The diagnosis, the fixes and the survey of other harnesses it prompted are in
 - **`timedOutRound()` has never fired in a live run.** Tested, never exercised.
 - **Run 10 tests two prompt changes at once** — `dda1275` and `17c047f`. If the
   numbers move we will not know which one moved them.
-- The worker prompt still describes the `todo add <id> ...` CLI form while the
-  extension registers `todo_add`.
-- `todo doctor` warns about `detail` on non-leaf tasks, but a plan's detail *is*
+- The worker prompt still describes the `build add <id> ...` CLI form while the
+  extension registers `build_add`.
+- `build doctor` warns about `detail` on non-leaf tasks, but a plan's detail *is*
   read, via the plan prompt. The warning is probably wrong for plans.
 - The eval harness in `eval/` has never been run. Run it or delete it.
 - **Truncation is not labelled as ours.** `truncateHead` marks the cut, but the
@@ -330,14 +330,14 @@ The diagnosis, the fixes and the survey of other harnesses it prompted are in
   planner that writes it. Measured: run 14's scaffold was thirteen files and 444
   lines, built green, and was stamped too coarse anyway. It is a claim rather
   than an exemption — the number is in the queue, the act hears its own budget,
-  the overflow note says whose budget was blown, and `todo doctor` lists every
+  the overflow note says whose budget was blown, and `build doctor` lists every
   task carrying one so a planner that starts reaching for it is visible.
 - **A docs or research act should probably never be promotable.** Breaking a
   one-file note into children is never the answer. `cf477d7` stops the run-11
   cascade at its source, so this is belt-and-braces.
   **Fixed in `96eea7d`:** `isPromotable` gates promotion on a code act, shared
   by the driver and the extension.
-- **`todo run --help` is not a flag** — it starts a real 50-iteration run.
+- **`build run --help` is not a flag** — it starts a real 50-iteration run.
   Discovered by accident; cost a queue reset.
   **Fixed in `96eea7d`:** help is checked before the command runs, as a flag and
   as a bare `-h`, which is not a `--` flag and so parsed as a task id. The test
@@ -367,10 +367,10 @@ The diagnosis, the fixes and the survey of other harnesses it prompted are in
   check made it look settled. It also re-asked a settled question (Tromsø's
   coordinates, Q35 and Q40), and the respondent sent every closing review back
   until `max_sendbacks` stopped it. Hand-fixed in the bench's baseline. Worth a
-  check in interrogate: a value the spec says to hardcode, such as a time zone, is
+  check in interview: a value the spec says to hardcode, such as a time zone, is
   checked by running it, not by asking a model again.
 - **Nothing stops two interviews writing one `interview.json`.** On sky-bench,
   a Buddy room interview (machine mode, waiting since 2026-11-23) and two
   `run --auto` resumes all had the file open; their answers interleaved. Worth a
-  lock file in interrogate, as todo-loop's queue has `[loop] running`. The bench
+  lock file in interview, as the build's queue has `[run] running`. The bench
   now starts jobs as named systemd units that refuse a second.

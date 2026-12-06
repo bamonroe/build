@@ -1,4 +1,4 @@
-# todo-loop
+# build
 
 A looping harness that puts a **small, locally-hosted model** to work on a
 problem far larger than one of its sessions — scaffolding and tooling built
@@ -12,7 +12,7 @@ It cannot hold a project. Hand it *"rebuild the authentication system"* and it
 will spend its window deliberating, run out of context somewhere in the middle,
 and finish by reporting a success it has no way to back up.
 
-todo-loop is the scaffolding that stands between those two facts. Instead of one
+The build is the scaffolding that stands between those two facts. Instead of one
 heroic session, a broad goal is worked down — iteratively, by the model itself —
 into units small enough that a narrow context window is enough, and each unit is
 checked by something other than the model that produced it:
@@ -54,16 +54,16 @@ against a real project is in [docs/findings.md](docs/findings.md).
 Nothing to build. Node 22.18+ runs the TypeScript directly.
 
 ```bash
-git clone https://github.com/bamonroe/todo-loop.git
+git clone https://github.com/bamonroe/build.git
 cd your-project
-node /path/to/todo-loop/src/cli.ts init      # or: /path/to/todo-loop/bin/todo init
-todo doctor                                  # check models, VRAM, git and queue shape
+node /path/to/build/src/cli.ts init      # or: /path/to/build/bin/build init
+build doctor                                 # check models, VRAM, git and queue shape
 ```
 
 `init` writes two files into your project:
 
-- `todo.toml` — the queue, plus the loop's own state
-- `todoloop.toml` — models and thresholds
+- `build-queue.toml` — the queue, plus the build's own run state (`[run]`)
+- `build.toml` — models and thresholds
 
 Dev dependencies (`npm install`) are only needed to run `npx tsc` and are not
 required to use the loop.
@@ -76,11 +76,11 @@ the loop at the real one instead. See
 
 The loop is only worth running on the backlog you actually keep, so it reads
 whichever of two schemas it finds rather than insisting on its own. With no
-`--file`, an existing `TODO.toml` or `todo.toml` in the working directory is
-adopted; `todo status` names the file, the schema and the state file it settled
+`--file`, an existing `TODO.toml` or `build-queue.toml` in the working directory is
+adopted; `build status` names the file, the schema and the state file it settled
 on, so a queue is never silently the wrong one. When a folder holds both — a project
-`TODO.toml` and the `todo.toml` an interview wrote beside it — set `[loop] queue`
-in `todoloop.toml` to the one to work; `--file` and `TODOLOOP_FILE` still win.
+`TODO.toml` and the `build-queue.toml` an interview wrote beside it — set `[loop] queue`
+in `build.toml` to the one to work; `--file` and `BUILD_FILE` still win.
 
 |                        | native                     | project                                        |
 |------------------------|----------------------------|------------------------------------------------|
@@ -102,7 +102,7 @@ own CLI owns the file and the two have to be able to hand it back and forth:
    becoming a string in quotes. A full load and save of a queue and its archive
    is byte-for-byte identical.
 2. **Nothing foreign is added.** Attempt counts, timings, verdicts and loop
-   state go to `<queue>.todoloop-state.toml` beside the queue. A project CLI
+   state go to `<queue>.build-state.toml` beside the queue. A project CLI
    that rewrites its file from a fixed field list would drop them, so they never
    go in it; claiming a task changes exactly one line of your queue, from
    `active` to `in-progress`. Delete the state file to forget every attempt
@@ -120,8 +120,8 @@ break it down a second time into duplicate children.
 blockers have not shipped is skipped rather than handed out. See
 [Work the loop should not start yet](#work-the-loop-should-not-start-yet).
 
-`todo status` hides archived work; `todo status --all` includes it.
-`todo status --json` prints the same facts for a program to read rather than the tree:
+`build status` hides archived work; `build status --all` includes it.
+`build status --json` prints the same facts for a program to read rather than the tree:
 `tasks` (each with `id`, `title`, `status`, `depth`, `parent`, `level`, `kind`,
 `attempts`, `waiting_on`, `reason`, `not_yet_planned`, `too_coarse`, `archived`, and
 `text`, the tree line after the id), `counts`, `queue` (`file`, `schema`, `archive`,
@@ -152,17 +152,17 @@ blocked_by = ["lock-a-point"]
   more startable for being important.
 - **A blocker that is not in the queue counts as unmet.** Treating an unknown id
   as "nothing in the way" turns one typo into a silently disabled guard.
-  `todo doctor` fails on it by name, because that task can never become ready.
+  `build doctor` fails on it by name, because that task can never become ready.
 - **Nothing runnable is reported as two different things.** A queue with work
-  left that is only waiting on dependencies is *stuck*, and `todo status` and
-  `todo doctor` both say so rather than letting it read as finished.
+  left that is only waiting on dependencies is *stuck*, and `build status` and
+  `build doctor` both say so rather than letting it read as finished.
 
 The loop never creates a dependency — it only refuses to ignore one. A schema
 without the field simply never has any.
 
 ## Check the setup first
 
-`todo doctor` answers the questions that are cheaper to ask now than to discover
+`build doctor` answers the questions that are cheaper to ask now than to discover
 halfway through an overnight run: is each model reachable — pulled, if it runs on
 Ollama, or backed by credentials pi holds, if it is hosted — is this a git
 repository, and does the queue have a runnable leaf. Checks that only apply to a
@@ -184,7 +184,7 @@ verifier = "openai-codex/gpt-6-luna"   # any other provider pi can use, asked th
 The last shape covers every provider this driver has no endpoint for. Each verdict
 runs `pi -p` once, with no tools and no session, on pi's own login — the way
 to verify with a subscription such as `openai-codex`, which has no API key to
-send. It costs a second or two of pi starting up per task. `todo doctor` checks
+send. It costs a second or two of pi starting up per task. `build doctor` checks
 that pi holds credentials for the provider (`src/picall.ts`).
 
 Hosted keys are read from `OPENCODE_API_KEY`, or from whatever `pi` already
@@ -193,7 +193,7 @@ stored in `~/.pi/agent/auth.json`. If `pi auth check --provider opencode` says
 the model through pi's own registry first and only falls back to calling the
 provider directly.
 
-The choice is a genuine trade, and `todo doctor` states both sides of it.
+The choice is a genuine trade, and `build doctor` states both sides of it.
 
 **Local** keeps the diff on your machine, but the verifier has to share VRAM
 with the worker:
@@ -237,21 +237,21 @@ One `pi` process per task, so clearing the context is process exit rather than
 session bookkeeping. Failures are loud and every iteration is a clean start.
 
 ```bash
-todo add api        "Build the health API"
-todo add api.route  "Add GET /health returning 200" --detail "JSON body with status and uptime."
-todo add api.test   "Cover /health with a test"
+build add api        "Build the health API"
+build add api.route  "Add GET /health returning 200" --detail "JSON body with status and uptime."
+build add api.test   "Cover /health with a test"
 
-# or let the loop do the breaking down:
-todo add auth "Rebuild the authentication system" --level plan
+# or let the build do the breaking down:
+build add auth "Rebuild the authentication system" --level plan
 
-todo run                 # drives the whole queue
-todo run --dry-run       # prints each prompt instead of calling a model
+build run                 # drives the whole queue
+build run --dry-run       # prints each prompt instead of calling a model
 ```
 
 `--dry-run` walks the queue in memory and writes nothing — it will not mark
 tasks done, and it will not commit.
 
-`bin/todo-loop.sh` is the same loop written as fifteen lines of bash, for when
+`bin/build-loop.sh` is the same loop written as fifteen lines of bash, for when
 you want to see exactly what is happening.
 
 One thing to know if you write your own driver: pi's print mode waits for EOF on
@@ -270,7 +270,7 @@ session:
 ```
   → bash ./gradlew assembleDebug
   → edit app/src/main/java/.../SystemEqualizer.kt
-[todo-loop] session: 14 tool calls (bash×9, edit×5), 3 turns, 47k context / 12k out
+[build] session: 14 tool calls (bash×9, edit×5), 3 turns, 47k context / 12k out
 ```
 
 and the same summary goes into the rejection a killed worker earns, so a
@@ -291,16 +291,16 @@ Keeps everything inside one pi process, replacing the session between tasks.
 More capable, and where all the interesting footguns live.
 
 ```bash
-pi -e /path/to/todo-loop/extension/index.ts
+pi -e /path/to/build/extension/index.ts
 ```
 
 ```
-/todo-run       start the loop
-/todo-stop      stop after the current task
-/todo-status    show the queue
+/build-run       start the build
+/build-stop      stop after the current task
+/build-status    show the queue
 ```
 
-Three tools reach the model: `todo_complete`, `todo_block`, and `todo_add` —
+Three tools reach the model: `build_complete`, `build_block`, and `build_add` —
 the last only while a plan is being worked.
 
 To load it permanently, add it to `~/.pi/agent/settings.json` or drop a symlink
@@ -335,9 +335,9 @@ invisible.
 
 ## How a task closes
 
-1. The worker calls `todo_complete` with a one-line summary.
+1. The worker calls `build_complete` with a one-line summary.
 2. Tooling answers the mechanical questions first — the build and test commands
-   from `todoloop.toml` run, and a failure short-circuits before any model call.
+   from `build.toml` run, and a failure short-circuits before any model call.
    An empty diff is also a hard failure. They are skipped, and reported as
    skipped, when every file in the diff is documentation: a task that edited
    only NOTES.md can neither break a build nor fix one, and failing it for a
@@ -347,12 +347,12 @@ invisible.
    command output — plus, for any tool named in `verify.evidence_tools`, that
    tool's own output as it ran. Without that last channel a task whose proof is
    a tool result rather than a build log cannot be verified at all: the worker
-   can only claim it, and a claim is not evidence. `todo.toml` and `todoloop.toml` are excluded from that diff —
+   can only claim it, and a claim is not evidence. `build-queue.toml` and `build.toml` are excluded from that diff —
    the loop's own bookkeeping changes on every task, and showing it to the
    verifier makes a task that touched nothing else look like it did something. It does **not** get the conversation or the worker's summary.
    It answers one narrow question — does this diff do what the task asked? — as
    `{"pass": bool, "reason": string}`.
-4. On a pass: the task is archived, the work is committed, and `/todo-advance`
+4. On a pass: the task is archived, the work is committed, and `/build-advance`
    replaces the session with a fresh one for the next task.
 5. On a fail: the rejection lands in the worker's context *without* terminating
    the turn, so it continues where it is rather than starting cold. Three
@@ -362,7 +362,7 @@ Rejections accumulate. A retry is shown **every** verdict the task has collected
 so far, oldest first, not just the most recent one — a worker told only why the
 last attempt failed has no way of knowing the one before it was rejected for the
 opposite reason, and oscillating between two wrong answers is the characteristic
-failure of a retry loop with no memory. `todo reset <id>` clears the history
+failure of a retry loop with no memory. `build reset <id>` clears the history
 along with the attempt count.
 
 A verifier that is unreachable, or that returns something unparseable, fails
@@ -381,7 +381,7 @@ to build), and asks no model. See
 | `context` | Elides old bulky tool results once past `prune_at_fraction` | A 400-line `read` squats in context for the rest of the task. Stubbing is deterministic, reversible, and the model can re-read |
 | `tool_result` | Caps bash/grep/read output at `tool_output_max_bytes`, keeping both ends and spilling the rest to a temp file. The memory file (`plan.memory_file`) is exempt: a `read` of it, or a bare `cat` of it, always comes back whole | Pi's built-in 50KB limit is far too generous for a 27B; one end is not enough for either |
 | `session_before_compact` | Replaces the prose summary with fields | Prose loses exactly the details a weak model needs to resume |
-| `agent_settled` | Halts if a run ended without `todo_complete` | A model that quietly gives up must never advance the queue |
+| `agent_settled` | Halts if a run ended without `build_complete` | A model that quietly gives up must never advance the queue |
 
 Pruning is deliberately batched rather than per-turn: llama.cpp and Ollama reuse
 the KV cache only across a matching prefix, so rewriting the middle of the
@@ -467,7 +467,7 @@ backstop against a branch that plans forever without building.
 ### How a planning round closes
 
 Nothing about it is a judgement call, so no model is asked and nothing leaves the
-machine. `todo_complete` on a plan checks:
+machine. `build_complete` on a plan checks:
 
 - the round is within `plan.max_children` (default 5) — it is "what is next",
   not the whole project
@@ -490,7 +490,7 @@ has no stopping condition in it — the first run under this design spent its
 entire window on thirteen exploratory calls and added nothing. After
 `plan.look_budget` inspection calls (default 6) every further tool result comes
 back carrying the exit: *anything you still do not know is a research act; write
-it down and move on*. The todo tools are never counted, and acts are not metered
+it down and move on*. The `build_*` tools are never counted, and acts are not metered
 at all — an act is supposed to read the repository. The point is not to forbid
 the next call but to give the unanswered question somewhere to go, where it
 becomes budgeted, verifiable and readable by every round after it.
@@ -527,7 +527,7 @@ max_files = 5
 on_overflow = "warn"      # or "promote", or "off"
 ```
 
-`warn` (the default) records it on the task, and `todo status` and `todo doctor`
+`warn` (the default) records it on the task, and `build status` and `build doctor`
 surface it:
 
 ```
@@ -543,13 +543,13 @@ failure — oversized work that verified fine is left alone and merely flagged.
 
 ## Configuration
 
-See `templates/todoloop.toml` for every option with its default. The ones that
+See `templates/build.toml` for every option with its default. The ones that
 matter most:
 
 - `models.worker` — the shell driver's model, as `provider/model`. Defaults to
   `openai-codex/gpt-6-luna`, which needs a ChatGPT Plus or Pro subscription
-  logged in through pi's `/login`; `todo doctor` fails loudly if pi holds no
-  credentials for the provider. `todo --provider <name>` and `todo --model <id>`
+  logged in through pi's `/login`; `build doctor` fails loudly if pi holds no
+  credentials for the provider. `build --provider <name>` and `build --model <id>`
   override it for a single run — either alone is enough, and a `--model` that
   carries its own `provider/` prefix decides both halves. Set it to `inherit` to
   use whatever pi is already configured with. An Ollama tag passes through as
@@ -559,7 +559,7 @@ matter most:
   `~/.pi/agent/models.json` with the context Ollama really loads it at; pi
   prunes against that number. The in-session extension still uses the active
   session model — it cannot set the model on a session it is in the middle of
-  replacing — but `/todo-run` now says so when the two disagree, rather than
+  replacing — but `/build-run` now says so when the two disagree, rather than
   running the queue on a model the config claims it is not using.
 - `models.verifier` — keep it different from the worker. A model judging its own
   output is the weakest version of this check, and the verify call is short
@@ -572,7 +572,7 @@ matter most:
   project that imports `"./config.ts"` everywhere, and the verifier — which is
   told to judge intent, not resolve modules — passed it. One `build_command`
   turns that into a hard failure that short-circuits before the verifier is even
-  called. `todo doctor` warns when neither is set.
+  called. `build doctor` warns when neither is set.
 - `verify.max_attempts` — the cap that stops a slightly-too-strict verifier from
   becoming an unbounded token burn.
 - `loop.checkpoint` — a ladder of strictness, each rung doing what the one below
@@ -641,9 +641,9 @@ matter most:
   path and quietly becoming bespoke to one repository. It lives in the file
   rather than in the shell that started the run, because an overnight run
   launched from a job runner has no shell to have exported anything. Values are
-  literal — nothing is expanded on the way in. `TODOLOOP_DRIVER`,
-  `TODOLOOP_EVIDENCE_FILE` and `TODOLOOP_CONFIG` belong to the driver: setting
-  one is ignored, and `todo doctor` says so rather than leaving the file
+  literal — nothing is expanded on the way in. `BUILD_DRIVER`,
+  `BUILD_EVIDENCE_FILE` and `BUILD_CONFIG` belong to the driver: setting
+  one is ignored, and `build doctor` says so rather than leaving the file
   looking like it took effect.
 - `atomic.max_files` / `atomic.on_overflow` — the bottom-level size budget and
   what to do when a task blows through it. See
@@ -652,28 +652,28 @@ matter most:
 ## Commands
 
 ```
-todo init                      Write todoloop.toml and todo.toml starters
-todo doctor [--probe]          Check models, VRAM, git and queue shape
-todo status [--all] [--json]   Show the queue (--all includes archived work; --json for programs)
-todo stop                      Stop a running loop after the current task
-todo next [--id]               Print the next task's prompt (exit 3 when empty)
-todo start                     Claim the next task and print its prompt
-todo add <id> <title...>       Append an item (--detail "...", --parent <id>, --level act|plan,
-                              --kind code|docs|research,
-                               --category <c>, --urgency <u> where the schema has them)
-todo done <id> [summary...]    Mark done without verifying
-todo block <id> <reason...>    Mark blocked
-todo reset <id>                Return a task to todo and clear attempts
-todo verify [id]               Gather evidence and print the verdict as JSON
-todo complete <id> [summary]   Verify, then mark done or record the failure
-todo checkpoint [message...]   Commit everything in the working tree
-todo run [--max N] [--dry-run] Drive the queue with one pi process per task
+build init                      Write build.toml and build-queue.toml starters
+build doctor [--probe]          Check models, VRAM, git and queue shape
+build status [--all] [--json]   Show the queue (--all includes archived work; --json for programs)
+build stop                      Stop a running build after the current task
+build next [--id]               Print the next task's prompt (exit 3 when empty)
+build start                     Claim the next task and print its prompt
+build add <id> <title...>       Append an item (--detail "...", --parent <id>, --level act|plan,
+                                --kind code|docs|research,
+                                --category <c>, --urgency <u> where the schema has them)
+build done <id> [summary...]    Mark done without verifying
+build block <id> <reason...>    Mark blocked
+build reset <id>                Return a task to status todo and clear attempts
+build verify [id]               Gather evidence and print the verdict as JSON
+build complete <id> [summary]   Verify, then mark done or record the failure
+build checkpoint [message...]   Commit everything in the working tree
+build run [--max N] [--dry-run] Drive the queue with one pi process per task
 
-Shared flags: --cwd <dir> --file <todo.toml> --config <todoloop.toml>
+Shared flags: --cwd <dir> --file <build-queue.toml> --config <build.toml>
               --provider <name> --model <id>   override the configured worker
 ```
 
-With no `--file`, an existing `TODO.toml` or `todo.toml` in `--cwd` is adopted
+With no `--file`, an existing `TODO.toml` or `build-queue.toml` in `--cwd` is adopted
 and its schema read from the file — see
 [Working an existing queue](#working-an-existing-queue).
 
@@ -701,7 +701,7 @@ node scripts/live-extension-check.ts        # add --keep to inspect the workspac
 
 It drives the extension inside a real pi session over RPC with a mixed queue — a
 plain act and a plan — which exercises the part the fakes cannot: that
-`newSession` works from a command, that the `/todo-advance` a tool queues is
+`newSession` works from a command, that the `/build-advance` a tool queues is
 actually dispatched, and that the tools reach the model at all. It reports any
 `extension_error` pi emits.
 
@@ -717,7 +717,7 @@ still unvalidated. Read the output before leaving it alone with a project.
 The extension is driven against a fake pi API, so the wiring that only exists at
 runtime is covered too: which hook fires when, that a rejection resumes the
 worker instead of ending the turn, that three rejections block the task, that a
-run ending without `todo_complete` halts rather than advancing, and that the
+run ending without `build_complete` halts rather than advancing, and that the
 pruning, truncation and compaction hooks stay out of the way when the loop is
 not running.
 

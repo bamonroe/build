@@ -28,7 +28,7 @@ The design detail worth stealing from the official example: it stores state in
 conversation, branching and rewinding give you the correct todo state for that
 point in history automatically. External files break this.
 
-For the loop below, `todo.toml` on disk is the right choice anyway — it has to
+For the loop below, `build-queue.toml` on disk is the right choice anyway — it has to
 survive session replacement, which conversation-embedded state does not.
 
 ---
@@ -41,9 +41,9 @@ Pi's print mode (`-p`) is one process per prompt, so "clear the context" is free
 it's process exit.
 
 ```bash
-while task=$(todo-next --toml todo.toml); [ -n "$task" ]; do
+while task=$(build-next --toml build-queue.toml); [ -n "$task" ]; do
   pi -p "$task" || break
-  todo-archive --toml todo.toml
+  build-archive --toml build-queue.toml
 done
 ```
 
@@ -77,12 +77,12 @@ export default function (pi: ExtensionAPI) {
   let running = false;
   let current: Task | null = null;
 
-  pi.registerCommand("todo-run", {
-    description: "Work the todo.toml queue until empty",
+  pi.registerCommand("build-run", {
+    description: "Work the build-queue.toml queue until empty",
     handler: async (_args, ctx) => { running = true; await startTask(ctx); },
   });
 
-  pi.registerCommand("todo-advance", {          // internal
+  pi.registerCommand("build-advance", {          // internal
     description: "Archive current task and start the next",
     handler: async (_args, ctx) => {
       if (!running) return;
@@ -107,7 +107,7 @@ export default function (pi: ExtensionAPI) {
 ### Three things that will bite you
 
 **Termination signal.** Don't infer completion from "the agent stopped talking."
-Make a `todo_complete` tool the only exit, with `terminate: true`, and add an
+Make a `build_complete` tool the only exit, with `terminate: true`, and add an
 `agent_settled` handler that halts the loop if a run ended without it. Otherwise
 a model that quietly gives up mid-task advances the queue.
 
@@ -123,19 +123,19 @@ Cap iterations, and require a clean git tree between tasks before advancing.
 
 ---
 
-## 3. Verification: a second opinion before closing a todo
+## 3. Verification: a second opinion before closing a task
 
-Do the check as a **nested model call inside `todo_complete`** via
+Do the check as a **nested model call inside `build_complete`** via
 `ctx.modelRegistry.streamSimple()`, not as a separate session. This keeps the
 worker's context alive for the retry case — if the verifier says "not done," you
 want to continue in the existing session, not start cold.
 
 ```ts
 pi.registerTool({
-  name: "todo_complete",
-  label: "Complete Todo",
+  name: "build_complete",
+  label: "Complete Task",
   description: "Mark the current task finished. Only when fully done.",
-  promptSnippet: "Mark the assigned todo task complete",
+  promptSnippet: "Mark the assigned task complete",
   parameters: Type.Object({ summary: Type.String() }),
 
   async execute(_id, params, signal, _onUpdate, ctx) {
@@ -144,7 +144,7 @@ pi.registerTool({
 
     if (verdict.pass) {
       archive(current, params.summary);
-      pi.sendUserMessage("/todo-advance", {
+      pi.sendUserMessage("/build-advance", {
         deliverAs: "followUp",
         expandPromptTemplates: true,            // required for command dispatch
       });
@@ -201,21 +201,21 @@ verifier becomes an unbounded token burn on a task the worker can't finish.
 
 **Report gaps, not fixes.** Constrain the verifier's prompt so it says what's
 missing and never how to fix it. Once it proposes implementations you have two
-models negotiating a design, and the task drifts from what the todo said.
+models negotiating a design, and the task drifts from what the task said.
 
 ---
 
 ## 4. Context management on limited VRAM
 
-The per-todo session reset is the main mechanism — context never holds more than
+The per-task session reset is the main mechanism — context never holds more than
 one task. Everything here is about *within-task* growth.
 
 Calibration first: **if compaction fires routinely inside a single task, the
-todos are too coarse.** Split them before reaching for compression.
+tasks are too coarse.** Split them before reaching for compression.
 
 ### Pin the task where pruning can't reach it
 
-Put the current todo in the system prompt via `before_agent_start` returning
+Put the current task in the system prompt via `before_agent_start` returning
 `{ systemPrompt }`, rather than as the first user message. No amount of context
 surgery can then lose the one thing the worker must not forget. Same for the
 verifier's last rejection reason.
@@ -276,7 +276,7 @@ Pi's built-in cap is 50KB / 2000 lines, far too generous for a 27B. Use
 right shape is fields, not prose:
 
 ```
-task:          <verbatim todo text>
+task:          <verbatim task text>
 files_touched: [...]
 verified_done: [...]
 remaining:     [...]
@@ -327,7 +327,7 @@ clean**.
 
 That last check is the implementation gate inverted. An implementation task with
 an empty diff is a hard failure; a breakdown with a *non-empty* diff is the same
-failure the other way round. "A scope produces todos, not code" is enforced, not
+failure the other way round. "A scope produces tasks, not code" is enforced, not
 requested — which matters, because a request is exactly the kind of thing a weak
 model drifts away from over twenty turns.
 
@@ -343,7 +343,7 @@ rename rather than a breakdown. That is true of an epic and false of a scope —
 scope is an open question, and "it turns out to be one task" is a real answer.
 
 With a two-child minimum, a scope that really was one task had no exit. One child
-was rejected by the gate; `todo_block`, which the prompt offered as the
+was rejected by the gate; `build_block`, which the prompt offered as the
 alternative, sets `loop.running = false` and halts the entire queue, stranding
 every unrelated task behind it. On an overnight run that is the worst available
 outcome, and the design produced it on a perfectly ordinary input.
@@ -429,7 +429,7 @@ turns the same evidence into a hard mechanical failure that short-circuits
 *before the verifier is called at all* — `mechanical: true`, no tokens spent, the
 exact stack trace handed back to the worker as the rejection reason.
 
-`todo doctor` warns when neither command is set, and the warning says exactly
+`build doctor` warns when neither command is set, and the warning says exactly
 this: *"the verifier has to judge everything on the diff alone."* That warning was
 present and ignored in the run above. It is worth treating as an error in
 practice. The model verifier is for the question tooling cannot answer; every

@@ -1,7 +1,7 @@
 # Android tooling: decisions
 
 > **Implementation status (2026-09-20, evening).** Everything below is built,
-> tested and committed — the emulator verbs included: todo-loop's closing
+> tested and committed — the emulator verbs included: the build's closing
 > gate, `[project]` section and notes tripwire on branch
 > `collapse-prompt-modes`; pi-android's `KNOWN_DEPS`,
 > unresolvable-dependency detection, `android_lint`, `android_api`,
@@ -134,23 +134,23 @@ prize and the bigger build.
 ## 4. Project profiles — build the plumbing, defer the abstraction
 
 **The emulator boot belongs to the driver, not the model.** Boot once when
-`todo run` starts, tear down at the end; the worker just finds a device present.
+`build run` starts, tear down at the end; the worker just finds a device present.
 Same principle that hides the container inside `android_build`. Needs a health
 check before use (a long-lived emulator across an overnight run can wedge) and
 orphan cleanup, because the driver gets killed hard fairly often and would leave
 an emulator running every time.
 
 `pi` already has the mechanism for per-project packages: `--no-extensions`
-disables discovery while explicit `-e <path>` still loads named ones. todo-loop
+disables discovery while explicit `-e <path>` still loads named ones. The build
 assembles the worker's arguments in one function in `src/cli.ts`, so wiring a
-`packages` key from `todoloop.toml` is small.
+`packages` key from `build.toml` is small.
 
 **Decision:** add the `packages` key and the setup/teardown hooks for this one
 project. Do **not** build named, shareable profiles yet — that is designing the
 abstraction before having the instances, which is the same mistake the plan
 prompt work just taught us to avoid. Revisit at two or three real ones.
 
-The honest framing: the value is that `todoloop.toml` becomes the single place
+The honest framing: the value is that `build.toml` becomes the single place
 saying what a project *is* — its packages, its commands, its lifecycle. The
 lifecycle hook is the expensive part and is needed regardless; the package list
 comes along nearly free once that plumbing exists.
@@ -193,7 +193,7 @@ all of them.
 
 **Where it goes.** Not folded into `android_build` — the worker compiles many
 times per session and lint is slow, so every inner loop would pay. Its own verb,
-wired into `todoloop.toml` as part of what the **verifier** sees, since the
+wired into `build.toml` as part of what the **verifier** sees, since the
 verifier runs once per task and is where "is this good enough" belongs. Named in
 `worker_check` so the worker runs it before finishing rather than being rejected
 for it.
@@ -204,7 +204,7 @@ A rejection for lint failures is the loop working, not the loop breaking.
 
 # The closing gate
 
-A separate decision, in todo-loop rather than pi-android, from the same run.
+A separate decision, in the build rather than pi-android, from the same run.
 
 ## The failure it prevents
 
