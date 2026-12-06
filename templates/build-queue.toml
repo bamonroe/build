@@ -1,4 +1,4 @@
-# Managed by build. Order is priority order; the loop always takes
+# Managed by build. Order is priority order; the build always takes
 # the first incomplete leaf. Hierarchy comes from an explicit `parent = "id"`,
 # or from dotted ids (a.b is under a) when parent is absent.
 #

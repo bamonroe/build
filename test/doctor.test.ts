@@ -365,7 +365,7 @@ test("doctor names the files that make the tree dirty", async () => {
 		assert.equal(levelOf(checks, "git"), "fail");
 		const detail = detailOf(checks, "git") ?? "";
 		assert.match(detail, /\.tmp_screenshot\.png/);
-		assert.doesNotMatch(detail, /todo\.toml/, "the queue file is the loop's own and never counts");
+		assert.doesNotMatch(detail, /build-queue\.toml/, "the queue file is the build's own and never counts");
 		assert.match(detail, /checkout/, "and it says how to get out of it");
 
 		// checkpoint = commit sweeps it in deliberately, so it is not a failure.

@@ -228,7 +228,7 @@ export interface Config {
 		 * and added nothing: "look first" had no bound, so step zero never ended.
 		 * A planner that cannot settle a question in this many calls is holding a
 		 * research act, not a question it is about to answer. Counts inspection
-		 * only — the build tools are free, since writing items is the point.
+		 * only — the `build_*` tools are free, since writing items is the point.
 		 */
 		look_budget: number;
 		/**

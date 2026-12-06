@@ -210,7 +210,7 @@ const OWN_LEVELS = new Set<string>(LEVELS);
 const RANKING_KEYS = ["order", "urgency"];
 
 const NATIVE_HEADER =
-	"# Managed by build. Order is priority order; the loop always takes\n" +
+	"# Managed by build. Order is priority order; the build always takes\n" +
 	"# the first incomplete leaf. Dotted ids imply hierarchy (a.b is under a).";
 
 function asString(value: unknown, fallback = ""): string {

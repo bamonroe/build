@@ -264,12 +264,12 @@ const USAGE = `build — autonomous task queue for pi
   build init                      Write ${DEFAULT_CONFIG_FILE} and ${DEFAULT_STORE_FILE} starters
   build doctor [--probe]          Check models, VRAM, git and queue shape
   build status [--all] [--json]   Show the queue (--all includes archived work; --json for programs)
-  build stop                      Stop a running loop after the current task
+  build stop                      Stop a running build after the current task
   build next [--id]               Print the next task's prompt (exit 3 when empty)
   build start                     Claim the next task and print its prompt
   build add <id> <title...>       Append an item (--detail "...", --parent <id>, --level act|plan,
-                                --kind code|docs|research, --max-files <n>,
-                                 --category <c>, --urgency <u> where the schema has them)
+                                  --kind code|docs|research, --max-files <n>,
+                                  --category <c>, --urgency <u> where the schema has them)
   build done <id> [summary...]    Mark done without verifying
   build block <id> <reason...>    Mark blocked
   build reset <id>                Return a task to status todo and clear attempts

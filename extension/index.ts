@@ -1054,7 +1054,7 @@ export default function (pi: ExtensionAPI) {
 	 * verifiable and survives the session ending.
 	 *
 	 * Only plans are metered. An act is *supposed* to read the repository, and
-	 * the build tools are never counted in either case, since writing items down
+	 * the `build_*` tools are never counted in either case, since writing items down
 	 * is the behaviour being bought.
 	 */
 	const spendLook = (store: Store, toolName: string): string | undefined => {
