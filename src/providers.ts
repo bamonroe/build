@@ -184,14 +184,22 @@ export function endpointFor(ref: string, config: Config): Endpoint {
 		baseUrl: remote.baseUrl,
 		apiKey: apiKey ?? "",
 		headers: remote.headers?.(),
-		// Generous on purpose: thinking tokens and the verdict share this budget.
-		maxTokens: 4096,
+		maxTokens: HOSTED_VERDICT_TOKENS,
 		remote: true,
 		problem: apiKey
 			? undefined
 			: `no API key for ${remote.label} — set ${remote.envVars[0]} or run: pi auth check --provider ${remote.authKey}`,
 	};
 }
+
+/**
+ * The output cap on a hosted verifier's reply. A reasoning model's thinking and
+ * its verdict share this budget and are both billed as output, but a check pays
+ * only for what it writes, so the cap is a ceiling rather than a spend. At 4096
+ * a hard check (DeepSeek V4.1 Flash weighing a large diff) ran out mid-thought
+ * and never wrote its verdict, which cost a whole retry of the task instead.
+ */
+export const HOSTED_VERDICT_TOKENS = 32000;
 
 /**
  * A completer for the given reference. A broken reference yields a completer

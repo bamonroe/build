@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { DEFAULT_CONFIG, parseConfig, type Config } from "../src/config.ts";
-import { completerFor, endpointFor, piAuthKey, piAuthProviders, resolveApiKey } from "../src/providers.ts";
+import { completerFor, endpointFor, HOSTED_VERDICT_TOKENS, piAuthKey, piAuthProviders, resolveApiKey } from "../src/providers.ts";
 import { chatCompleter, verify } from "../src/verify.ts";
 
 const config: Config = {
@@ -58,7 +58,10 @@ test("an opencode reference resolves to zen with the key from the environment", 
 	assert.equal(endpoint.baseUrl, "https://opencode.ai/zen/v1");
 	assert.equal(endpoint.apiKey, "sk-test");
 	assert.equal(endpoint.problem, undefined);
-	assert.ok(endpoint.maxTokens && endpoint.maxTokens >= 1024);
+	// Room for a reasoning model to think through a large diff and still write
+	// its verdict: the thinking and the verdict share this cap.
+	assert.equal(endpoint.maxTokens, HOSTED_VERDICT_TOKENS);
+	assert.ok(HOSTED_VERDICT_TOKENS >= 16000);
 });
 
 test("opencode-go carries the session header it refuses requests without", () => {

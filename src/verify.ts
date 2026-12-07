@@ -238,7 +238,7 @@ export function chatCompleter(endpoint: ChatEndpoint): Completer {
 		if (choice?.finish_reason === "length" && !message?.content?.trim() && !message?.reasoning_content?.trim()) {
 			throw new Error(
 				`the verifier used its entire ${endpoint.maxTokens ?? "output"}-token budget on thinking and returned no verdict — ` +
-					"raise ollama.max_tokens, or lower ollama.reasoning_effort",
+					"raise its token cap (ollama.max_tokens locally, HOSTED_VERDICT_TOKENS in src/providers.ts for a hosted one), or lower its reasoning effort",
 			);
 		}
 		// Reasoning models that hit the token cap mid-thought leave content empty
