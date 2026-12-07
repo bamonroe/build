@@ -203,6 +203,16 @@ export interface Config {
 		commit_prefix: string;
 		/** What to do when a run ends without the worker calling build_complete. */
 		on_silent_stop: "halt" | "retry";
+		/**
+		 * How long to wait between probes when a model's provider refuses calls
+		 * for now — a usage limit, a rate limit, an outage (src/outage.ts).
+		 */
+		outage_retry_ms: number;
+		/**
+		 * How long one outage may last before the run halts, 0 to halt at once.
+		 * The task waits as `todo` with its attempts untouched either way.
+		 */
+		outage_max_wait_ms: number;
 	};
 	plan: {
 		/**
@@ -399,6 +409,10 @@ export const DEFAULT_CONFIG: Config = {
 		queue: "",
 		commit_prefix: "build",
 		on_silent_stop: "halt",
+		// Ten minutes between probes; a subscription's usage window is typically
+		// five hours, so twelve covers one with room, and a weekly cap halts.
+		outage_retry_ms: 600_000,
+		outage_max_wait_ms: 43_200_000,
 	},
 	plan: {
 		max_children: 5,
@@ -554,6 +568,8 @@ export function parseConfig(text: string): Config {
 			queue: pickString(loop, "queue", DEFAULT_CONFIG.loop.queue).trim(),
 			commit_prefix: pickString(loop, "commit_prefix", DEFAULT_CONFIG.loop.commit_prefix),
 			on_silent_stop,
+			outage_retry_ms: Math.max(1_000, pickNumber(loop, "outage_retry_ms", DEFAULT_CONFIG.loop.outage_retry_ms)),
+			outage_max_wait_ms: Math.max(0, pickNumber(loop, "outage_max_wait_ms", DEFAULT_CONFIG.loop.outage_max_wait_ms)),
 		},
 		plan: {
 			max_children: Math.max(1, pickNumber(plan, "max_children", DEFAULT_CONFIG.plan.max_children)),

@@ -725,6 +725,28 @@ test("overflow is judged against whichever budget the task actually has", () => 
 	assert.match(overrun.overflow_reason ?? "", /its own budget 2/, "and says whose budget was blown");
 });
 
+test("a worker turned away by its provider's limit spends no attempt", async () => {
+	const { store, stderr } = await planningRound(
+		jsonSession({
+			type: "message_end",
+			message: { role: "assistant", content: [], stopReason: "error", errorMessage: "Codex error: The usage limit has been reached" },
+		}),
+		{
+			loop: "outage_max_wait_ms = 0\n",
+			extraTasks: `\n[[task]]\nid = "eq.wire"\ntitle = "Wire the screen to the engine"\nparent = "eq"\nlevel = "act"\nkind = "code"\nstatus = "todo"\nattempts = 0\n`,
+		},
+	);
+	// cadweb, 2026-12-07: three of these blocked a good task and halted a
+	// five-hour run. The task was never judged, so it must come out untouched.
+	const task = store.tasks.find((t) => t.id === "eq.wire");
+	assert.equal(task?.status, "todo");
+	assert.equal(task?.attempts ?? 0, 0);
+	assert.match(stderr, /not counted as an attempt/);
+	assert.match(stderr, /halting: the worker ollama\/fake has refused calls/);
+	assert.doesNotMatch(stderr, /rejected \(attempt/);
+	assert.equal(store.run.running, false);
+});
+
 test("a stop written while a run holds the queue survives the run's next save", () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-stop-"));
 	const file = path.join(dir, "build-queue.toml");

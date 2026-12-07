@@ -99,6 +99,12 @@ commit_prefix = "build"
 # halt: stop and wait for a human. retry: re-issue the task in a fresh session,
 # still bounded by verify.max_attempts.
 on_silent_stop = "halt"
+# A provider that turns calls away for now (a usage or rate limit, an outage)
+# costs no attempt: the run probes it every outage_retry_ms and carries on once
+# it answers, or halts with the task untouched after outage_max_wait_ms (0
+# halts at once). Defaults: ten minutes, twelve hours.
+outage_retry_ms = 600000
+outage_max_wait_ms = 43200000
 
 [decompose]
 # Smallest breakdown accepted from a scope or an epic. One child is a rename,

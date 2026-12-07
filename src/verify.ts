@@ -10,6 +10,7 @@
  */
 
 import { formatEvidence, type Evidence } from "./evidence.ts";
+import { VERIFIER_CALL_FAILED } from "./outage.ts";
 
 export interface Verdict {
 	pass: boolean;
@@ -88,7 +89,7 @@ export async function verify(task: VerifyTask, evidence: Evidence, complete: Com
 		raw = await complete({ system: VERIFIER_SYSTEM_PROMPT, user: buildVerifierPrompt(task, evidence) });
 	} catch (error) {
 		// An unreachable verifier must not silently pass work.
-		return { pass: false, reason: `Verifier call failed: ${(error as Error).message}`, mechanical: true };
+		return { pass: false, reason: `${VERIFIER_CALL_FAILED}${(error as Error).message}`, mechanical: true };
 	}
 
 	const verdict = parseVerdict(raw);

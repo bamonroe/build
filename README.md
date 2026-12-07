@@ -593,6 +593,17 @@ matter most:
   instead: nothing is lost, and the tree is clean for a promoted plan, whose
   round is rejected if the diff is not empty.
 - `loop.on_silent_stop` — `halt` (default) or `retry`.
+- `loop.outage_retry_ms` / `loop.outage_max_wait_ms` — what a run does when a
+  model's provider turns a call away for now: a usage limit, a rate limit, an
+  overloaded or unavailable service. That is not a task the model failed, so it
+  spends no attempt. A refused worker puts its task back as `todo`, keeping
+  whatever it wrote; a refused verifier leaves the work in place and is asked
+  again. Either way the run probes the provider every `outage_retry_ms`
+  (default ten minutes) and carries on once it answers, or halts with the task
+  untouched after `outage_max_wait_ms` (default twelve hours; `0` halts at
+  once). `build stop` ends the wait. Before this, a Codex subscription's usage
+  limit read as "No file changes were made" three times, blocked a good task
+  and halted a five-hour run.
 - `plan.max_children` / `plan.research_budget` / `plan.look_budget` /
   `plan.max_depth` / `plan.memory_file` — the size of a round, how many rounds a
   branch may close with research alone, how many inspection calls a round may

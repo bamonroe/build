@@ -36,6 +36,8 @@ export interface RunTelemetry {
 	lastStopReason?: string;
 	/** Tokens the last assistant message generated. */
 	lastOutputTokens?: number;
+	/** The provider's message when the last assistant message stopped on `error`. */
+	lastErrorMessage?: string;
 }
 
 /**
@@ -308,7 +310,9 @@ export class SessionMonitor {
 			if (typeof msg.usage.output === "number") this.state.outputTokens += msg.usage.output;
 			this.state.lastOutputTokens = typeof msg.usage.output === "number" ? msg.usage.output : undefined;
 		}
-		this.state.lastStopReason = (msg as { stopReason?: string }).stopReason;
+		const ending = msg as { stopReason?: string; errorMessage?: string };
+		this.state.lastStopReason = ending.stopReason;
+		this.state.lastErrorMessage = ending.stopReason === "error" ? ending.errorMessage : undefined;
 		if (!Array.isArray(msg.content)) return;
 		// Thinking is deliberately not echoed or kept: pi discards it between
 		// turns anyway, and it is far longer than the answer.

@@ -72,6 +72,7 @@ import {
 	type Task,
 } from "./store.ts";
 import { completerFor } from "./providers.ts";
+import { verifierOutage, waitForProvider, workerOutage, type WaitOutcome } from "./outage.ts";
 import { verify, type Verdict } from "./verify.ts";
 
 const EXIT_OK = 0;
@@ -903,6 +904,64 @@ async function timedRun(env: Env, flags: Flags, dryRun: boolean, maxIterations: 
 	}
 }
 
+/** One cheap call to a model; true when it answered. */
+async function probeModel(env: Env, ref: string): Promise<boolean> {
+	try {
+		await completerFor(ref, env.config)({ system: "Reply with the single word ok.", user: "ok?" });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Put a task back as `todo` with its attempts untouched: a provider refused a
+ * call, and nothing about the task was judged.
+ *
+ * Whatever the worker wrote stays in the tree for the retry, as a timeout's
+ * does, so require-clean does not turn the wait into a halt.
+ */
+async function putBackUnjudged(env: Env, taskId: string, persist: () => void): Promise<void> {
+	const task = findTask(env.store, taskId);
+	if (task) task.status = "todo";
+	if (env.store.run.current === taskId) env.store.run.current = "";
+	// Only a tree with work in it is carried: the retry's prompt says it is
+	// picking up unfinished work, which a session refused on its first call is not.
+	const dirty = !(await isTreeClean(env.cwd, queueExcludes(env)));
+	env.store.run.carried = dirty ? taskId : "";
+	persist();
+}
+
+/** Wait out a provider outage under the run's configured limits. */
+function waitOutage(env: Env, who: string, since: number, probe: () => Promise<boolean>): Promise<WaitOutcome> {
+	if (env.config.loop.outage_max_wait_ms <= 0) return Promise.resolve("gave-up");
+	return waitForProvider({
+		label: who,
+		retryMs: env.config.loop.outage_retry_ms,
+		maxWaitMs: env.config.loop.outage_max_wait_ms,
+		since,
+		probe,
+		// Read, not refresh(): the caller may hold rows of the in-memory store.
+		stillRunning: () => loadStore(env.storeFile).run.running,
+		log: (line) => console.error(line),
+	});
+}
+
+/** The run's exit once an outage wait ends any way but "back". */
+function endOutage(env: Env, outcome: WaitOutcome, who: string, persist: () => void): number {
+	if (outcome === "stopped") {
+		console.log("loop stopped");
+		return EXIT_OK;
+	}
+	env.store.run.running = false;
+	persist();
+	console.error(
+		`halting: the ${who} has refused calls for ${formatDuration(env.config.loop.outage_max_wait_ms)}; ` +
+			"the task is still todo with its attempts untouched, so start the run again once the provider answers",
+	);
+	return EXIT_ERROR;
+}
+
 async function runLoop(
 	env: Env,
 	flags: Flags,
@@ -911,6 +970,9 @@ async function runLoop(
 	persist: () => void,
 	refresh: () => void,
 ): Promise<number> {
+	// When the current provider outage began, so a retry that meets the same
+	// limit again keeps the one clock running rather than starting a fresh one.
+	let outageSince: number | undefined;
 	for (let iteration = 1; iteration <= maxIterations; iteration++) {
 		refresh();
 		if (!env.store.run.running) {
@@ -984,6 +1046,26 @@ async function runLoop(
 		// costs, and run 13 recorded neither.
 		const cost = describeTelemetry(result.telemetry);
 		if (cost) console.log(`[build] session: ${cost}`);
+
+		// A worker the provider turned away did no work to judge. Verifying it
+		// would spend an attempt — three blocked the task and halted the run.
+		const workerDown = dryRun ? undefined : workerOutage(result.telemetry);
+		if (workerDown) {
+			refresh();
+			outageSince ??= Date.now();
+			const who = `worker ${env.config.models.worker}`;
+			const probe = inheritsWorker(env.config)
+				? async () => true // the retried session is the probe
+				: () => probeModel(env, env.config.models.worker);
+			await putBackUnjudged(env, task.id, persist);
+			console.error(`⏸ ${task.id} waits: the ${who} refused the call (${workerDown}); not counted as an attempt`);
+			const outcome = await waitOutage(env, who, outageSince, probe);
+			refresh();
+			if (outcome !== "back") return endOutage(env, outcome, who, persist);
+			console.error(`▶ ${who} answers again; retrying ${task.id}`);
+			iteration--;
+			continue;
+		}
 		if (result.code !== 0) console.error(`pi exited ${result.code}; verifying anyway`);
 
 		refresh();
@@ -1010,13 +1092,31 @@ async function runLoop(
 		// with what landed in front of it, which is the whole design. Discarding
 		// three well-ordered items to retry from zero under identical conditions
 		// is how run 5 turned a productive round into a failed one.
-		const judged = dryRun
+		let judged = dryRun
 			? { pass: true, reason: "dry run", finished: true }
 			: !result.timedOut
 				? await verifyTask(env, current)
 				: planning
 					? await timedOutRound(env, current, budgetMs)
 					: { pass: false, reason: `Worker exceeded its ${budgetMs}ms budget${cost ? ` (${cost})` : ""}.` };
+		// A verifier the provider turned away has not judged the work. Wait for
+		// it and ask again, with the work still in the tree; only if the wait
+		// ends otherwise is the task put back, its work carried, unjudged.
+		for (let down = dryRun ? undefined : verifierOutage(judged); down; down = verifierOutage(judged)) {
+			outageSince ??= Date.now();
+			const who = `verifier ${env.config.models.verifier}`;
+			console.error(`⏸ ${current.id}: the ${who} refused the call (${down}); waiting rather than rejecting`);
+			const outcome = await waitOutage(env, who, outageSince, () => probeModel(env, env.config.models.verifier));
+			if (outcome !== "back") {
+				refresh();
+				await putBackUnjudged(env, current.id, persist);
+				return endOutage(env, outcome, who, persist);
+			}
+			console.error(`▶ ${who} answers again; verifying ${current.id}`);
+			judged = await verifyTask(env, current);
+		}
+		outageSince = undefined;
+
 		// A rejection after a session that died on the output cap says so, or the
 		// retry is handed the same prompt and makes the same mistake.
 		const capNote = judged.pass ? undefined : outputCapNote(result.telemetry);

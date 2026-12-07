@@ -285,3 +285,12 @@ test("a session that ended normally carries no output-cap note", () => {
 	assert.equal(outputCapNote(m.telemetry), undefined);
 	assert.doesNotMatch(describeTelemetry(m.telemetry), /output cap/);
 });
+
+test("a session that ended on a provider error keeps the provider's message", () => {
+	const { m } = monitor();
+	m.feed(event({ type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "Codex error: The usage limit has been reached" } }));
+	assert.equal(m.telemetry.lastStopReason, "error");
+	assert.equal(m.telemetry.lastErrorMessage, "Codex error: The usage limit has been reached");
+	m.feed(assistant("fine now"));
+	assert.equal(m.telemetry.lastErrorMessage, undefined, "only the last message's error counts");
+});
