@@ -589,13 +589,31 @@ async function commandVerify(env: Env, flags: Flags): Promise<number> {
 async function commandComplete(env: Env, flags: Flags): Promise<number> {
 	const [maybeId, ...summaryParts] = flags.positional;
 	const id = maybeId ?? env.store.run.current;
-	const task = id ? findTask(env.store, id) : undefined;
-	if (!task) {
+	const found = id ? findTask(env.store, id) : undefined;
+	if (!found) {
 		console.error(`no such task: ${id ?? "(missing id)"}`);
 		return EXIT_ERROR;
 	}
 
-	const verdict = await verifyTask(env, task);
+	const verdict = await verifyTask(env, found);
+	// Checking a plan reloads the store, so the row to change is the reloaded one.
+	const task = findTask(env.store, found.id) ?? found;
+	if (verdict.pass && assignmentFor(task) === "plan" && !(verdict as PlanVerdict).finished) {
+		// As in `run`: a round that added work sends the plan back to be asked
+		// again once that work has landed. Only a round that adds nothing closes it.
+		if ((verdict as PlanVerdict).spentResearch) {
+			task.research_budget = Math.max(0, researchBudgetOf(task, env.config.plan.research_budget) - 1);
+		}
+		task.status = "todo";
+		task.attempts = 0;
+		task.rejections = undefined;
+		if (env.store.run.current === task.id) env.store.run.current = "";
+		env.store.run.last_failure = "";
+		saveStore(env.storeFile, env.store);
+		await checkpoint(env, task, summaryParts.join(" ") || verdict.reason);
+		console.log(`${task.id} planned: ${verdict.reason}`);
+		return EXIT_OK;
+	}
 	if (verdict.pass) {
 		markDone(env.store, task, summaryParts.join(" ") || "Verified complete.");
 		saveStore(env.storeFile, env.store);

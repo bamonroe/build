@@ -154,6 +154,23 @@ test("--dry-run previews a planning round as a planning round", async () => {
 	assert.equal(loadStore(path.join(workspace, "build-queue.toml")).tasks.at(-1)?.status, "todo");
 });
 
+test("complete on a plan reopens it after a round that added work and closes it after an empty one", async () => {
+	const queue = path.join(workspace, "build-queue.toml");
+	const planRow = () => loadStore(queue).tasks.find((task) => task.id === "auth");
+	assert.equal((await build("add", "auth.tokens", "Issue signed session tokens", "--parent", "auth")).code, 0);
+	const round = await build("complete", "auth", "added", "the", "token", "work");
+	assert.equal(round.code, 0, round.stderr);
+	assert.match(round.stdout, /auth planned/);
+	assert.equal(planRow()?.status, "todo", "a round that added work sends the plan back, as run does");
+
+	assert.equal((await build("done", "auth.tokens", "issued")).code, 0);
+	const closing = await build("complete", "auth", "nothing", "left");
+	assert.equal(closing.code, 0, closing.stderr);
+	assert.match(closing.stdout, /auth verified and closed/);
+	// Checking a plan reloads the queue; the reloaded row is the one marked done.
+	assert.equal(planRow()?.status, "done");
+});
+
 test("unknown commands report usage", async () => {
 	const result = await build("frobnicate");
 	assert.equal(result.code, 1);
