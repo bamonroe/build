@@ -77,15 +77,36 @@ export const REMOTE_PROVIDERS: Record<string, RemoteProvider> = {
 };
 
 function readPiAuth(): Record<string, unknown> | undefined {
+	return readPiJson("auth.json");
+}
+
+/** A JSON file in pi's config dir, or undefined when it is missing or unreadable. */
+function readPiJson(name: string): Record<string, unknown> | undefined {
 	const home = process.env.HOME;
 	if (!home) return undefined;
-	const file = path.join(process.env.PI_CONFIG_DIR ?? path.join(home, ".pi", "agent"), "auth.json");
+	const file = path.join(process.env.PI_CONFIG_DIR ?? path.join(home, ".pi", "agent"), name);
 	try {
 		return JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
 	} catch {
-		// No auth file, or not readable. Environment variables are still an option.
+		// No such file, or not readable. Environment variables are still an option.
 		return undefined;
 	}
+}
+
+/**
+ * Custom providers registered in pi's models.json with their own `apiKey`. pi
+ * needs nothing else to call them — a local proxy such as claude_shim keeps its
+ * (dummy) key there and never appears in auth.json.
+ */
+function piModelsProviders(): string[] {
+	const providers = readPiJson("models.json")?.providers;
+	if (!providers || typeof providers !== "object") return [];
+	return Object.entries(providers as Record<string, unknown>)
+		.filter(([, entry]) => {
+			const key = (entry as { apiKey?: unknown } | null)?.apiKey;
+			return typeof key === "string" && key.trim() !== "";
+		})
+		.map(([name]) => name);
 }
 
 /** pi's credential store, so a key set up once with pi is not set up again here. */
@@ -103,9 +124,10 @@ export function piAuthKey(provider: string): string | undefined {
  * Providers pi holds credentials for, whatever their shape. A subscription
  * login stores an OAuth entry with no `key` field, so `piAuthKey` cannot answer
  * "is this provider usable" for the worker — only pi itself uses that token.
+ * A custom provider whose key sits in models.json counts too.
  */
 export function piAuthProviders(): string[] {
-	return Object.keys(readPiAuth() ?? {});
+	return [...new Set([...Object.keys(readPiAuth() ?? {}), ...piModelsProviders()])];
 }
 
 export function resolveApiKey(provider: string): string | undefined {

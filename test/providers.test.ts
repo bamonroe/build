@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { DEFAULT_CONFIG, parseConfig, type Config } from "../src/config.ts";
-import { completerFor, endpointFor, piAuthKey, resolveApiKey } from "../src/providers.ts";
+import { completerFor, endpointFor, piAuthKey, piAuthProviders, resolveApiKey } from "../src/providers.ts";
 import { chatCompleter, verify } from "../src/verify.ts";
 
 const config: Config = {
@@ -105,6 +105,22 @@ test("a key set up once with pi is found without an environment variable", () =>
 	const key = withEnv({ OPENCODE_API_KEY: undefined, PI_CONFIG_DIR: dir }, () => resolveApiKey("opencode"));
 	assert.equal(key, "sk-from-pi");
 	assert.equal(withEnv({ PI_CONFIG_DIR: dir }, () => piAuthKey("nobody")), undefined);
+});
+
+test("a custom provider with its key in models.json counts as having credentials", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tl-auth-"));
+	fs.writeFileSync(path.join(dir, "auth.json"), JSON.stringify({ opencode: { key: "sk" } }));
+	fs.writeFileSync(
+		path.join(dir, "models.json"),
+		JSON.stringify({
+			providers: {
+				"claude-shim": { baseUrl: "http://127.0.0.1:8082", apiKey: "unused", models: [] },
+				keyless: { baseUrl: "http://127.0.0.1:9", models: [] },
+			},
+		}),
+	);
+	const providers = withEnv({ PI_CONFIG_DIR: dir }, () => piAuthProviders());
+	assert.deepEqual(providers.sort(), ["claude-shim", "opencode"]);
 });
 
 test("the environment wins over the stored key", () => {
