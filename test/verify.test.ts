@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Evidence } from "../src/evidence.ts";
 import { truncateHead, truncateMiddle, truncateTail } from "../src/evidence.ts";
-import { VERIFIER_SYSTEM_PROMPT, buildVerifierPrompt, parseVerdict, verify } from "../src/verify.ts";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { VERIFIER_SYSTEM_PROMPT, buildVerifierPrompt, parseVerdict, saveUnparsedVerdict, unparsedReason, verify } from "../src/verify.ts";
 
 const task = { id: "a.one", title: "Add a health endpoint" };
 
@@ -34,6 +37,33 @@ test("strips reasoning blocks before parsing", () => {
 test("falls back to an unambiguous verbal verdict", () => {
 	assert.equal(parseVerdict("FAIL — the handler is never wired up")?.pass, false);
 	assert.equal(parseVerdict("gibberish with no verdict at all"), undefined);
+});
+
+test("finds the verdict after prose that quotes code with braces", () => {
+	// DeepSeek on a large diff: it reasons aloud, quoting dicts and f-strings,
+	// then answers. First-brace-to-last-brace spans prose and is not JSON.
+	const raw =
+		'We need evaluate the diff against task. The test builds {"base": 1} and checks f"{section}" refuses; ' +
+		'the matrix covers {earlier, current} x {1, 2}. That matches.\n{"pass": true, "reason": "matrix test added {as asked}"}';
+	assert.deepEqual(parseVerdict(raw), { pass: true, reason: "matrix test added {as asked}" });
+});
+
+test("a trailing broken verdict object falls back to the last whole one", () => {
+	const raw = 'Draft: {"pass": false, "reason": "missing control"} on reflection the control is there: {"pass": true, "reason": "ok"';
+	assert.deepEqual(parseVerdict(raw), { pass: false, reason: "missing control" });
+});
+
+test("an unparseable reply is saved whole and its reason keeps both ends", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "verdicts-"));
+	const raw = `We need to think. ${"x".repeat(1000)} and then the budget ran out`;
+	const saved = saveUnparsedVerdict(raw, dir);
+	assert.ok(saved);
+	assert.equal(fs.readFileSync(saved, "utf8"), raw);
+	const reason = unparsedReason(raw, saved);
+	assert.match(reason, /^Verifier returned no usable verdict \(1046 chars; the whole reply is in /);
+	assert.match(reason, /We need to think\./);
+	assert.match(reason, /the budget ran out$/);
+	fs.rmSync(dir, { recursive: true });
 });
 
 test("mechanical failures short-circuit the model call", async () => {

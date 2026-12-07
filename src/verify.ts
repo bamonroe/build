@@ -9,6 +9,9 @@
  *     work drifts away from what the task actually said
  */
 
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { formatEvidence, type Evidence } from "./evidence.ts";
 import { VERIFIER_CALL_FAILED } from "./outage.ts";
 
@@ -73,10 +76,74 @@ export function parseVerdict(raw: string): Verdict | undefined {
 		}
 	}
 
+	// A model that thinks aloud before answering (DeepSeek on a large diff)
+	// quotes code with braces in its prose, so the first-brace-to-last-brace
+	// span above is not JSON even when the reply ends in a good verdict. Take
+	// the last object that opens with a "pass" key instead.
+	const late = lastVerdictObject(text);
+	if (late) return late;
+
 	// Last resort: an unambiguous verbal verdict.
 	if (/^\s*(pass|passed|yes)\b/i.test(text)) return { pass: true, reason: text.slice(0, 300) };
 	if (/^\s*(fail|failed|no)\b/i.test(text)) return { pass: false, reason: text.slice(0, 300) };
 	return undefined;
+}
+
+/** The last `{"pass": ...}` object in `text` that parses, scanning braces with strings respected. */
+function lastVerdictObject(text: string): Verdict | undefined {
+	const starts = [...text.matchAll(/\{\s*"pass"\s*:/g)].map((match) => match.index ?? 0);
+	for (const start of starts.reverse()) {
+		const end = matchingBrace(text, start);
+		if (end < 0) continue;
+		try {
+			const parsed = JSON.parse(text.slice(start, end + 1)) as { pass?: unknown; reason?: unknown };
+			if (typeof parsed.pass === "boolean") {
+				return { pass: parsed.pass, reason: String(parsed.reason ?? "").trim() || "(no reason given)" };
+			}
+		} catch {
+			// an earlier one may still be whole
+		}
+	}
+	return undefined;
+}
+
+/** The index of the brace closing the one at `open`, or -1 when the text ends first. */
+function matchingBrace(text: string, open: number): number {
+	let depth = 0;
+	let inString = false;
+	for (let i = open; i < text.length; i++) {
+		const char = text[i];
+		if (inString) {
+			if (char === "\\") i++;
+			else if (char === '"') inString = false;
+		} else if (char === '"') inString = true;
+		else if (char === "{") depth++;
+		else if (char === "}" && --depth === 0) return i;
+	}
+	return -1;
+}
+
+/**
+ * Where an unparseable verdict is kept whole. The rejection reason carries only
+ * its ends, and whether a reply stopped mid-thought or buried its verdict is
+ * exactly what those ends cannot always show.
+ */
+export function saveUnparsedVerdict(raw: string, dir = path.join(os.tmpdir(), "build-verdicts")): string | undefined {
+	try {
+		fs.mkdirSync(dir, { recursive: true });
+		const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.txt`);
+		fs.writeFileSync(file, raw);
+		return file;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The head and tail of an unparseable reply, which between them say whether a verdict was ever reached. */
+export function unparsedReason(raw: string, saved?: string): string {
+	const ends = raw.length <= 400 ? raw : `${raw.slice(0, 200)} … ${raw.slice(-200)}`;
+	const where = saved ? `; the whole reply is in ${saved}` : "";
+	return `Verifier returned no usable verdict (${raw.length} chars${where}): ${ends}`;
 }
 
 export async function verify(task: VerifyTask, evidence: Evidence, complete: Completer): Promise<Verdict> {
@@ -94,7 +161,9 @@ export async function verify(task: VerifyTask, evidence: Evidence, complete: Com
 
 	const verdict = parseVerdict(raw);
 	if (!verdict) {
-		return { pass: false, reason: `Verifier returned no usable verdict: ${raw.slice(0, 200)}`, mechanical: true };
+		const saved = saveUnparsedVerdict(raw);
+		if (saved) console.error(`  the verifier's unparseable reply is saved in ${saved}`);
+		return { pass: false, reason: unparsedReason(raw, saved), mechanical: true };
 	}
 	return verdict;
 }
