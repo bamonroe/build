@@ -826,14 +826,34 @@ async function commandRun(env: Env, flags: Flags): Promise<number> {
 	}
 }
 
+/** True when the queue file says the run should stop. An unreadable file says nothing. */
+export function stopRequested(storeFile: string): boolean {
+	// loadStore reads a missing file as an empty queue, which is "not running".
+	if (!fs.existsSync(storeFile)) return false;
+	try {
+		return !loadStore(storeFile).run.running;
+	} catch {
+		return false;
+	}
+}
+
 async function timedRun(env: Env, flags: Flags, dryRun: boolean, maxIterations: number): Promise<number> {
 	const runStarted = Date.now();
 
 	// A dry run walks the queue in memory and writes nothing. Marking every task
 	// done — or committing whatever happens to be in the tree — is not what
 	// "print the prompts instead of calling a model" should mean.
+	//
+	// A save must not undo `build stop`. The run holds the queue in memory for
+	// the length of a verification, minutes, and `build stop` writes
+	// running = false to the file meanwhile; saving the in-memory copy over it
+	// put running = true back, so the run went on to the next task as if never
+	// asked (cadweb, 2026-12-06). Once the run is under way, a stop on disk wins.
+	let underWay = false;
 	const persist = (): void => {
-		if (!dryRun) saveStore(env.storeFile, env.store);
+		if (dryRun) return;
+		if (underWay && env.store.run.running && stopRequested(env.storeFile)) env.store.run.running = false;
+		saveStore(env.storeFile, env.store);
 	};
 	const refresh = (): void => {
 		if (!dryRun) env.store = loadStore(env.storeFile);
@@ -867,6 +887,7 @@ async function timedRun(env: Env, flags: Flags, dryRun: boolean, maxIterations: 
 	env.store.run.running = true;
 	env.store.run.iterations = 0;
 	persist();
+	underWay = true;
 
 	try {
 		return await runLoop(env, flags, dryRun, maxIterations, persist, refresh);

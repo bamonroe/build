@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { noteOverflow, treeDisposition, workerArgs } from "../src/cli.ts";
+import { noteOverflow, stopRequested, treeDisposition, workerArgs } from "../src/cli.ts";
 import { evidenceFilePath } from "../src/evidence.ts";
 import { DEFAULT_CONFIG, parseConfig } from "../src/config.ts";
 import { loadStore, type Task } from "../src/store.ts";
@@ -723,4 +723,15 @@ test("overflow is judged against whichever budget the task actually has", () => 
 	noteOverflow(env, overrun, files);
 	assert.equal(overrun.overflowed, true);
 	assert.match(overrun.overflow_reason ?? "", /its own budget 2/, "and says whose budget was blown");
+});
+
+test("a stop written while a run holds the queue survives the run's next save", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-stop-"));
+	const file = path.join(dir, "build-queue.toml");
+	fs.writeFileSync(file, `[run]\nrunning = true\ncurrent = ""\niterations = 0\n`);
+	assert.equal(stopRequested(file), false);
+	fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("running = true", "running = false"));
+	assert.equal(stopRequested(file), true);
+	assert.equal(stopRequested(path.join(dir, "missing.toml")), false, "an unreadable queue asks for nothing");
+	fs.rmSync(dir, { recursive: true, force: true });
 });
