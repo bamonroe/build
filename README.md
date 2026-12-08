@@ -408,7 +408,9 @@ already there). Now the worker can call `build_complete` with
 diff for the rest of the task). The build
 and tests still run and still gate it. The verifier then gets the claim,
 labelled as a claim, and the named commits as `git show` prints them, and
-judges those commits together with the diff, if any. A claim naming no commit in HEAD's
+judges those commits together with the diff, if any. A summary that says in
+words that something was *already* there counts as the claim too, flag or
+not: the worker tends to say it rather than set it. A claim naming no commit in HEAD's
 history shows the last three instead. Under the shell driver the claim reaches
 the driver in a file beside the evidence file
 (`$TMPDIR/build-evidence-<project>-<hash>.claim.json`), cleared when each task

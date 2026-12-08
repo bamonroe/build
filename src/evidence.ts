@@ -359,6 +359,18 @@ export function claimFilePath(cwd: string): string {
 	return evidenceFilePath(cwd).replace(/\.md$/, ".claim.json");
 }
 
+/**
+ * Whether a build_complete call claims earlier delivery. The flag, or a summary
+ * that says so in words: Sonnet wrote "the README row and the verb catalogue
+ * already had it" three times without setting the flag, and the verifier,
+ * shown only the diff, rejected the missing README change each time. A false
+ * positive costs the verifier a few commits' worth of extra reading, nothing
+ * more; it still judges.
+ */
+export function claimsAlreadyDone(summary: string, flag?: boolean): boolean {
+	return !!flag || /\balready\b/i.test(summary);
+}
+
 /** Record that `task` was found already done. Bookkeeping: a failed write never fails the tool. */
 export function writeClaim(file: string, task: string, summary: string): void {
 	try {

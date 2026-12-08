@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import {
 	changedFiles,
 	claimFilePath,
+	claimsAlreadyDone,
 	clearClaim,
 	dirtyPaths,
 	collectDiff,
@@ -155,6 +156,12 @@ test("a claim beside a diff shows the commits for the part already delivered", a
 	} finally {
 		fs.rmSync(path.join(repo, "extra.ts"));
 	}
+});
+
+test("a summary that says the work was already there counts as a claim", () => {
+	assert.ok(claimsAlreadyDone("README row and catalogue were already committed"));
+	assert.ok(claimsAlreadyDone("anything", true));
+	assert.ok(!claimsAlreadyDone("Added the path statement and its tests"));
 });
 
 test("a claim is read only for the task that made it", () => {

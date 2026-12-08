@@ -29,6 +29,7 @@ import {
 	gatherEvidence,
 	headCommit,
 	isGitRepo,
+	claimsAlreadyDone,
 	writeClaim,
 	isTreeClean,
 	loopOwnedPaths,
@@ -554,7 +555,7 @@ export default function (pi: ExtensionAPI) {
 			// verifier — commit it twice, and then fail trying to replace a print
 			// mode session that is about to exit anyway. Record the claim and let
 			// the driver rule on it.
-			const alreadyDone = params.already_done ? params.summary : undefined;
+			const alreadyDone = claimsAlreadyDone(params.summary, params.already_done) ? params.summary : undefined;
 			if (shellDriven) {
 				// The driver verifies after this process exits, so the claim has to
 				// outlive it. Written where the driver looks, keyed to this task.
