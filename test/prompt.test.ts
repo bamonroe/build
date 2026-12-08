@@ -488,6 +488,19 @@ test("a retry is told its predecessor's edits are still on disk", () => {
 	assert.match(prompt, /git diff/, "and how to look at it");
 });
 
+test("a rejected retry is told its edits were discarded and to redo the whole task", () => {
+	const reverted = renderActPrompt(store, task, {
+		mode: "tool",
+		lastFailure: "README and architecture are fine, but the api.md row at line 96 is missing.",
+	});
+	assert.match(reverted, /Its edits were discarded when it was rejected/);
+	assert.match(reverted, /including any part the rejection says was fine/);
+	assert.doesNotMatch(reverted, /Do not redesign work that was already accepted/);
+
+	const carried = renderActPrompt(store, task, { mode: "tool", carriedWork: true, lastFailure: "Missing the api.md row." });
+	assert.match(carried, /Its edits are still on disk/);
+});
+
 test("the dying worker's last thoughts are quoted, and framed as a lead not a plan", () => {
 	// Run 13's 25/26/27: the same dead end three times, four and a half hours
 	// each, because a retry begins from the task text and nothing else.

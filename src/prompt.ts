@@ -677,10 +677,18 @@ export function renderActPrompt(store: Store, task: Task, options: PromptOptions
 		);
 	}
 
+	// A rejected attempt's edits are reverted unless the loop carried them, and
+	// a rejection that says "X is fine but Y is missing" reads as though X is
+	// still on disk. cadweb, 2026-12-08: attempt 2 of a docs task fixed only
+	// the one api.md row a rejection named, and was rejected for the README and
+	// architecture edits attempt 1 had made and the revert had thrown away.
 	const rejected = rejectionBlock(
 		"Previous attempt was rejected",
 		options,
-		"Address exactly what is missing. Do not redesign work that was already accepted.",
+		options.carriedWork
+			? "Its edits are still on disk. Address exactly what is missing. Do not redesign work that was already accepted."
+			: "Its edits were discarded when it was rejected: every file is as it was before that attempt began. " +
+					"Do the whole task again, including any part the rejection says was fine, and this time cover what it says is missing.",
 	);
 	if (rejected) parts.push(rejected);
 
