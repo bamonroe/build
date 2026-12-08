@@ -400,14 +400,15 @@ closed. Silence is never a pass.
 
 Sometimes an earlier task delivers a later one's work as well, or a task only
 asks for a check that turns out to hold, and the right thing for the worker to
-do is nothing. An empty diff used to be rejected
+do is nothing, or only part of what the task lists. An empty diff used to be rejected
 mechanically, so the worker was turned down three times for being right and
 the loop halted (cadweb, 2026-12-07: two hours idle on a README row that was
 already there). Now the worker can call `build_complete` with
-`already_done: true` and a summary naming the commit that did it. The build
+`already_done: true` and a summary naming the commit that did it (with any
+diff for the rest of the task). The build
 and tests still run and still gate it. The verifier then gets the claim,
 labelled as a claim, and the named commits as `git show` prints them, and
-judges those commits as it would a diff. A claim naming no commit in HEAD's
+judges those commits together with the diff, if any. A claim naming no commit in HEAD's
 history shows the last three instead. Under the shell driver the claim reaches
 the driver in a file beside the evidence file
 (`$TMPDIR/build-evidence-<project>-<hash>.claim.json`), cleared when each task

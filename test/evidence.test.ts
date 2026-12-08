@@ -141,12 +141,17 @@ test("a claim does not excuse failing tests", async () => {
 	assert.match(evidence.hardFailure ?? "", /exit 4/);
 });
 
-test("a claim on a diff that is not empty changes nothing", async () => {
+test("a claim beside a diff shows the commits for the part already delivered", async () => {
 	const now = await headCommit(repo);
+	const sha = now.slice(0, 7);
 	fs.writeFileSync(path.join(repo, "extra.ts"), "export {};\n");
 	try {
-		const evidence = await gatherEvidence({ ...unchangedOptions("done earlier"), baseCommit: now });
-		assert.equal(evidence.alreadyDone, undefined);
+		const evidence = await gatherEvidence({ ...unchangedOptions(`README row came in ${sha}`), baseCommit: now });
+		assert.equal(evidence.alreadyDone?.partial, true);
+		assert.match(evidence.alreadyDone?.commits ?? "", /document loft/);
+		const text = formatEvidence({ id: "t", title: "Document loft" }, evidence);
+		assert.match(text, /the rest of the task was already delivered/);
+		assert.match(text, /the diff and the commits below together/);
 	} finally {
 		fs.rmSync(path.join(repo, "extra.ts"));
 	}

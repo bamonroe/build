@@ -531,7 +531,7 @@ export default function (pi: ExtensionAPI) {
 			already_done: Type.Optional(
 				Type.Boolean({
 					description:
-						"True when the task needed no change and you made none: an earlier task already delivered it, or it asked you to check something that holds. Name the commit(s) that delivered it and the checks you ran in the summary; the verifier checks them. Without this, an empty diff is rejected.",
+						"True when some or all of the task needed no change: an earlier task already delivered it, or it asked you to check something that holds. Name the commit(s) that delivered the part your diff does not contain, and the checks you ran, in the summary; the verifier is shown those commits. Without this, anything missing from your diff is rejected.",
 				}),
 			),
 		}),

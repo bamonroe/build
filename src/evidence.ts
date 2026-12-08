@@ -37,11 +37,11 @@ export interface Evidence {
 	/** Mechanical failure that short-circuits the model call entirely. */
 	hardFailure?: string;
 	/**
-	 * Present when nothing changed and the worker said the task was already
-	 * delivered: its claim, and the commits it named as git shows them, so the
-	 * verifier judges the tree rather than the worker's word.
+	 * Present when the worker said all or part of the task was already
+	 * delivered before it began: its claim, and the commits it named as git
+	 * shows them, so the verifier judges the tree rather than the worker's word.
 	 */
-	alreadyDone?: { claim: string; commits: string };
+	alreadyDone?: { claim: string; commits: string; partial: boolean };
 }
 
 /**
@@ -520,7 +520,7 @@ export async function gatherEvidence(options: EvidenceOptions): Promise<Evidence
 
 	const failed = commands.find((entry) => !entry.ok);
 	const unchanged = diff === "(no changes)";
-	const claimed = unchanged && options.alreadyDone?.trim() ? options.alreadyDone.trim() : undefined;
+	const claimed = options.alreadyDone?.trim() || undefined;
 	const hardFailure =
 		options.requireTestsPass && failed
 			? `Command failed (exit ${failed.code}): ${failed.command}\n${failed.output}`
@@ -528,7 +528,11 @@ export async function gatherEvidence(options: EvidenceOptions): Promise<Evidence
 				? "No file changes were made for this task."
 				: undefined;
 	const alreadyDone = claimed
-		? { claim: claimed, commits: await claimedCommits(options.cwd, claimed, Math.max(perPart, options.maxDiffBytes)) }
+		? {
+				claim: claimed,
+				commits: await claimedCommits(options.cwd, claimed, Math.max(perPart, options.maxDiffBytes)),
+				partial: !unchanged,
+			}
 		: undefined;
 
 	return { diff, files, dirty, commands, toolEvidence, hardFailure, alreadyDone };
@@ -557,11 +561,15 @@ export function formatEvidence(task: { id: string; title: string; detail?: strin
 		`## Diff\n${evidence.diff}`,
 	];
 	if (evidence.alreadyDone) {
+		const what = evidence.alreadyDone.partial
+			? "The diff above is this attempt's share. The implementer says the rest of the task was already delivered before it began"
+			: "This attempt changed no files. The implementer says the task was already delivered before it began";
+		const judge = evidence.alreadyDone.partial
+			? "Pass only if the diff and the commits below together do what the task asks."
+			: "Pass only if the commits below, which are already in the tree, do what the task asks.";
 		sections.push(
 			"## Claimed already done\n" +
-				"This attempt changed no files. The implementer says the task was already delivered before it began: " +
-				`"${evidence.alreadyDone.claim}". That is a claim, not evidence. Pass only if the commits below, ` +
-				"which are already in the tree, do what the task asks.",
+				`${what}: "${evidence.alreadyDone.claim}". That is a claim, not evidence. ${judge}`,
 			`## Commits named as already delivering it\n${evidence.alreadyDone.commits}`,
 		);
 	}

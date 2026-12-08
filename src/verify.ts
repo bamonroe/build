@@ -40,7 +40,7 @@ export const VERIFIER_SYSTEM_PROMPT = [
 	"Rules:",
 	"- Pass if the diff plausibly accomplishes what the task asked, even if the style is not what you would choose.",
 	"- Fail if the diff does something adjacent to the task instead of the task, is obviously incomplete, or is empty.",
-	"- The one exception to an empty diff: a \"Claimed already done\" section. Then judge the commits shown under it as if they were the diff, and pass only if they already do what the task asked and the commands passed.",
+	"- A \"Claimed already done\" section shows commits already in the tree that the implementer says delivered all or part of the task. Judge them together with the diff, as if they were part of it: an empty diff, or a part of the task missing from the diff, is fine when those commits show it done and the commands passed.",
 	"- Do not review for general code quality, naming, or architecture. That is not your job here.",
 	"- A `[... truncated by the build harness ...]` marker is this harness trimming the evidence to fit a budget. It is not the implementer stopping early, and it is never by itself a reason to fail. Judge what you can see; if what you can see does the task, pass it.",
 	"- When you fail something, state what is missing. Never state how to fix it.",

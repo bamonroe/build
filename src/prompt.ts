@@ -206,7 +206,7 @@ const DRIVER_VOCABULARY: Record<"tool" | "standalone", DriverVocabulary> = {
 		finishPlan: "When this round's items are written, call `build_complete` with a one-line summary of what you decided and why.",
 		finishAct:
 			"When the task is genuinely done, call `build_complete` with a one-line summary. That call is the only way to finish — stopping without it halts the loop. " +
-			"If the task needs no change — an earlier task already delivered it, or it asks you to check something that turns out to hold — change nothing and call `build_complete` with `already_done: true` and a summary naming the commit(s) that delivered it and the checks you ran. Without `already_done`, an empty diff is rejected.",
+			"If some or all of the task needs no change — an earlier task already delivered it, or it asks you to check something that turns out to hold — do the rest and call `build_complete` with `already_done: true` and a summary naming the commit(s) that delivered the part you did not do and the checks you ran. Without `already_done`, the verifier sees only your diff and rejects whatever is missing from it.",
 		actBlocked: "If the task cannot be done as written, call `build_block` with the reason instead of guessing.",
 	},
 	standalone: {
