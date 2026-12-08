@@ -365,6 +365,10 @@ killed rather than waited on forever.
 1. The worker calls `build_complete` with a one-line summary.
 2. Tooling answers the mechanical questions first — the build and test commands
    from `build.toml` run, and a failure short-circuits before any model call.
+   A failed command's output has its colour codes stripped and opens with the
+   lines that name what failed (vitest `FAIL`, pytest `FAILED`, cargo panics,
+   `…Error:` lines), so the rejection says which test broke before the tail of
+   the run.
    An empty diff is also a hard failure, unless the worker said the task was
    [already done](#a-task-that-is-already-done). They are skipped, and reported as
    skipped, when every file in the diff is documentation: a task that edited

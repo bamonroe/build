@@ -327,17 +327,56 @@ export async function runCommand(
 			maxBuffer: 16 * 1024 * 1024,
 			env,
 		});
-		return { command, ok: true, code: 0, output: truncateTail(`${stdout}${stderr}`.trim() || "(no output)", maxBytes) };
+		return { command, ok: true, code: 0, output: truncateTail(stripAnsi(`${stdout}${stderr}`.trim()) || "(no output)", maxBytes) };
 	} catch (error) {
 		const err = error as { code?: number | string; stdout?: string; stderr?: string; message?: string };
-		const output = `${err.stdout ?? ""}${err.stderr ?? ""}`.trim() || err.message || "(no output)";
+		const output = stripAnsi(`${err.stdout ?? ""}${err.stderr ?? ""}`.trim()) || err.message || "(no output)";
 		return {
 			command,
 			ok: false,
 			code: typeof err.code === "number" ? err.code : 1,
-			output: truncateTail(output, maxBytes),
+			output: withFailuresFirst(output, maxBytes),
 		};
 	}
+}
+
+/** Terminal colour and cursor codes, which a model reads as noise and a phone shows as `[32m`. */
+export function stripAnsi(text: string): string {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: matching the escape character is the point
+	return text.replace(/\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007/g, "");
+}
+
+/**
+ * Lines that name what failed, in the shapes the common runners print them:
+ * vitest's `FAIL file > test`, pytest's `FAILED path::test`, cargo's
+ * `test x ... FAILED` and `panicked at`, and the error lines under them.
+ */
+const FAILURE_LINE =
+	/^\s*(FAIL\b|FAILED\b|ERROR\b|E\s{2,}\S|error(\[\w+\])?:|\w*Error:|thread '.*' panicked|test .+ \.\.\. FAILED)/;
+
+/**
+ * A failed command's output with the lines that say what failed on top.
+ *
+ * The output is kept from its tail because that is where runners put their
+ * verdict, but the tail of a long run is mostly passing tests, and the one
+ * line that matters can sit anywhere in it or be cut. cadweb, 2026-12-08: a
+ * rejection's 4,000 bytes were colour codes and a list of passing vitest files,
+ * with the single failing drift test at the very bottom; the worker and the
+ * owner both had to dig for it.
+ */
+export function withFailuresFirst(output: string, maxBytes: number): string {
+	const seen = new Set<string>();
+	const failures: string[] = [];
+	for (const line of output.split("\n")) {
+		const trimmed = line.trim();
+		if (!FAILURE_LINE.test(line) || seen.has(trimmed)) continue;
+		seen.add(trimmed);
+		failures.push(trimmed.length > 300 ? `${trimmed.slice(0, 300)}…` : trimmed);
+		if (failures.length >= 12) break;
+	}
+	if (!failures.length) return truncateTail(output, maxBytes);
+	const head = `What failed:\n${failures.map((line) => `  ${line}`).join("\n")}\n\nOutput:\n`;
+	return head + truncateTail(output, Math.max(500, maxBytes - Buffer.byteLength(head, "utf8")));
 }
 
 /**

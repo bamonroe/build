@@ -20,6 +20,8 @@ import {
 	readClaim,
 	revertTo,
 	runCommand,
+	stripAnsi,
+	withFailuresFirst,
 	writeClaim,
 } from "../src/evidence.ts";
 
@@ -172,6 +174,24 @@ test("a claim is read only for the task that made it", () => {
 	clearClaim(file);
 	assert.equal(readClaim(file, "a.b"), undefined);
 	assert.match(claimFilePath("/srv/proj"), /build-evidence-proj-[0-9a-f]{8}\.claim\.json$/);
+});
+
+test("a failed command leads with what failed, without colour codes", async () => {
+	const script =
+		"printf '\\033[32m✓\\033[39m src/a.test.ts\\n'; for i in $(seq 1 200); do echo \" ✓ passing $i\"; done; " +
+		"printf '\\033[41mFAIL\\033[49m src/docs/wire-drift.test.ts > lists every feature\\n' >&2; " +
+		"echo 'AssertionError: expected 14 to equal 15' >&2; echo 'FAILED tests/test_x.py::test_y - assert 1 == 2'; exit 1";
+	const run = await runCommand(repo, script, 20000, 1200);
+	assert.equal(run.ok, false);
+	assert.ok(run.output.startsWith("What failed:\n  FAILED tests/test_x.py::test_y"), run.output.slice(0, 200));
+	assert.match(run.output, /FAIL src\/docs\/wire-drift\.test\.ts > lists every feature/);
+	assert.match(run.output, /AssertionError: expected 14 to equal 15/);
+	assert.doesNotMatch(run.output, /\u001b/);
+});
+
+test("output with no recognisable failure line is kept as it was", () => {
+	assert.equal(withFailuresFirst("just\nsome output", 1000), "just\nsome output");
+	assert.equal(stripAnsi("\u001b[1m\u001b[31mred\u001b[39m\u001b[22m"), "red");
 });
 
 test("command output is captured and capped", async () => {
