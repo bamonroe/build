@@ -106,6 +106,7 @@ function atomicityRules(maxFiles: number): string {
 		'- **One sentence of intent.** If describing the change needs "and", it is two acts.',
 		"- **Self-contained.** The worker cannot ask questions. Anything it needs — a file path, a command, a format, a constraint — goes in the detail or it does not exist.",
 		"- **Verifiable from the diff alone.** A reviewer who sees only the diff and the text must be able to tell whether it was done.",
+		"- **Passes the whole suite on its own.** The full build and tests run after every act, and any failure rejects it. When a change fails a test until something else is regenerated or updated with it (a corpus, a golden file, a drift-tested doc), both belong in the same act. Never tell an act to leave to a later one what the tests require now.",
 		"",
 		"Err on the side of smaller. Two acts that are too small cost one extra session; one act that is too big fails verification repeatedly and stalls the queue.",
 		"",
