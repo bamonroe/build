@@ -531,7 +531,7 @@ export default function (pi: ExtensionAPI) {
 			already_done: Type.Optional(
 				Type.Boolean({
 					description:
-						"True only when an earlier task already delivered all of this one and you changed nothing. Name the commit(s) that did it in the summary; the verifier checks them.",
+						"True when the task needed no change and you made none: an earlier task already delivered it, or it asked you to check something that holds. Name the commit(s) that delivered it and the checks you ran in the summary; the verifier checks them. Without this, an empty diff is rejected.",
 				}),
 			),
 		}),

@@ -398,8 +398,9 @@ closed. Silence is never a pass.
 
 ### A task that is already done
 
-Sometimes an earlier task delivers a later one's work as well, and the right
-thing for the worker to do is nothing. An empty diff used to be rejected
+Sometimes an earlier task delivers a later one's work as well, or a task only
+asks for a check that turns out to hold, and the right thing for the worker to
+do is nothing. An empty diff used to be rejected
 mechanically, so the worker was turned down three times for being right and
 the loop halted (cadweb, 2026-12-07: two hours idle on a README row that was
 already there). Now the worker can call `build_complete` with
