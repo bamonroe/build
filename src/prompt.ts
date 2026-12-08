@@ -204,7 +204,8 @@ const DRIVER_VOCABULARY: Record<"tool" | "standalone", DriverVocabulary> = {
 			"Call `build_add` once per item — `title`, `detail`, `level` (`act` or `plan`), and `kind` for an act. The parent is set for you.",
 		finishPlan: "When this round's items are written, call `build_complete` with a one-line summary of what you decided and why.",
 		finishAct:
-			"When the task is genuinely done, call `build_complete` with a one-line summary. That call is the only way to finish — stopping without it halts the loop.",
+			"When the task is genuinely done, call `build_complete` with a one-line summary. That call is the only way to finish — stopping without it halts the loop. " +
+			"If an earlier task already delivered all of it, change nothing and call `build_complete` with `already_done: true` and a summary naming the commit(s) that did it.",
 		actBlocked: "If the task cannot be done as written, call `build_block` with the reason instead of guessing.",
 	},
 	standalone: {

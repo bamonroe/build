@@ -24,6 +24,8 @@ import { diagnose, formatChecks } from "./doctor.ts";
 import { clockTime, describePhases, formatDuration, stampConsole } from "./clock.ts";
 import { describeTelemetry, emptyTelemetry, outputCapNote, SessionMonitor, type RunTelemetry } from "./events.ts";
 import {
+	claimFilePath,
+	clearClaim,
 	commitAll,
 	dirtyPaths,
 	evidenceFilePath,
@@ -32,12 +34,23 @@ import {
 	isGitRepo,
 	isTreeClean,
 	loopOwnedPaths,
+	readClaim,
 	revertTo,
 	runCommand,
 } from "./evidence.ts";
 import { renderAssignmentPrompt, type PromptOptions } from "./prompt.ts";
 import { maintainNotes } from "./notes.ts";
 import { checkPlanRound, type PlanVerdict } from "./plan.ts";
+import {
+	describeRunEvent,
+	emitRunEvent,
+	exitCodeFor,
+	readRunEvents,
+	runEventsPath,
+	waitForRunEvent,
+	type RunEvent,
+	type WaitTarget,
+} from "./watch.ts";
 import {
 	allowedChildLevels,
 	assignmentFor,
@@ -162,8 +175,9 @@ function verifierFor(env: Env, signal?: AbortSignal) {
 	return completerFor(env.config.models.verifier, env.config, signal);
 }
 
-async function evidenceFor(env: Env) {
+async function evidenceFor(env: Env, alreadyDone?: string) {
 	return gatherEvidence({
+		alreadyDone,
 		cwd: env.cwd,
 		baseCommit: env.store.run.base_commit,
 		testCommand: env.config.verify.test_command,
@@ -194,7 +208,7 @@ async function verifyTask(env: Env, task: Task, signal?: AbortSignal): Promise<V
 	}
 
 	if (!env.config.verify.enabled) return { pass: true, reason: "Verification disabled.", mechanical: true };
-	const evidence = await evidenceFor(env);
+	const evidence = await evidenceFor(env, readClaim(claimFilePath(env.cwd), task.id));
 	noteOverflow(env, task, evidence.files);
 	return verify(task, evidence, verifierFor(env, signal));
 }
@@ -266,6 +280,9 @@ const USAGE = `build — autonomous task queue for pi
   build doctor [--probe]          Check models, VRAM, git and queue shape
   build status [--all] [--json]   Show the queue (--all includes archived work; --json for programs)
   build stop                      Stop a running build after the current task
+  build wait [--for finish|task|any] [--timeout 30m] [--json]
+                                  Block until the run ends (default), a task's outcome,
+                                  or any event; exit 0 good news, 1 look at it, 124 timeout
   build next [--id]               Print the next task's prompt (exit 3 when empty)
   build start                     Claim the next task and print its prompt
   build add <id> <title...>       Append an item (--detail "...", --parent <id>, --level act|plan,
@@ -404,6 +421,48 @@ function commandStop(env: Env): number {
 	console.log("loop will stop after the current task");
 	return EXIT_OK;
 }
+
+/** "90", "90s", "30m", "2h" to milliseconds; 0 waits forever. */
+export function parseWaitDuration(text: string): number | undefined {
+	const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/.exec(text.trim());
+	if (!match) return undefined;
+	const scale = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[match[2] ?? "s"] ?? 1000;
+	return Math.round(Number(match[1]) * scale);
+}
+
+/**
+ * Block until the run reaches the point asked for, then print what happened.
+ * For a watcher outside the loop — a script, a phone bridge, another agent —
+ * that wants to be woken when the run ends or a task settles and then decide
+ * what to do. The exit code carries the verdict so a shell can branch on it.
+ */
+async function commandWait(env: Env, flags: Flags): Promise<number> {
+	const target = str(flags, "for", "finish") as WaitTarget;
+	if (!["finish", "task", "any"].includes(target)) {
+		console.error(`--for takes finish, task or any, not ${target}`);
+		return EXIT_ERROR;
+	}
+	const timeoutMs = parseWaitDuration(str(flags, "timeout", "0"));
+	if (timeoutMs === undefined) {
+		console.error(`--timeout takes a duration such as 90s, 30m or 2h, not ${str(flags, "timeout")}`);
+		return EXIT_ERROR;
+	}
+	const file = runEventsPath(env.cwd);
+	const event = await waitForRunEvent(file, { target, timeoutMs });
+	if (!event) {
+		if (target === "finish" && !readRunEvents(file).events.length) {
+			console.error(`no run has been recorded here yet (${file})`);
+			return EXIT_ERROR;
+		}
+		console.error(`timed out waiting for ${target}`);
+		return EXIT_TIMEOUT;
+	}
+	console.log(bool(flags, "json") ? JSON.stringify(event) : describeRunEvent(event));
+	return exitCodeFor(event);
+}
+
+/** What `build wait` returns when its --timeout passes first, as timeout(1) does. */
+const EXIT_TIMEOUT = 124;
 
 /**
  * Everything the prompt needs about this task and this project.
@@ -907,10 +966,18 @@ async function timedRun(env: Env, flags: Flags, dryRun: boolean, maxIterations: 
 	env.store.run.iterations = 0;
 	persist();
 	underWay = true;
+	runEnd = "";
+	note(env, { type: "run-started" });
 
+	let code = EXIT_ERROR;
 	try {
-		return await runLoop(env, flags, dryRun, maxIterations, persist, refresh);
+		code = await runLoop(env, flags, dryRun, maxIterations, persist, refresh);
+		return code;
+	} catch (error) {
+		runEnd = `the driver threw: ${(error as Error).message}`;
+		throw error;
 	} finally {
+		note(env, { type: "run-finished", code, reason: runEnd || undefined });
 		console.log(`[build] run finished after ${formatDuration(Date.now() - runStarted)} (started ${clockTime(runStarted)})`);
 		// Teardown runs on every exit — clean, error, or thrown — and its own
 		// failure is only reported. The kill-the-driver habit means orphaned
@@ -969,7 +1036,7 @@ function waitOutage(env: Env, who: string, since: number, probe: () => Promise<b
 function endOutage(env: Env, outcome: WaitOutcome, who: string, persist: () => void): number {
 	if (outcome === "stopped") {
 		console.log("loop stopped");
-		return EXIT_OK;
+		return ending(EXIT_OK, "stopped on request");
 	}
 	env.store.run.running = false;
 	persist();
@@ -977,7 +1044,23 @@ function endOutage(env: Env, outcome: WaitOutcome, who: string, persist: () => v
 		`halting: the ${who} has refused calls for ${formatDuration(env.config.loop.outage_max_wait_ms)}; ` +
 			"the task is still todo with its attempts untouched, so start the run again once the provider answers",
 	);
-	return EXIT_ERROR;
+	return ending(EXIT_ERROR, `halted: the ${who} has refused calls for ${formatDuration(env.config.loop.outage_max_wait_ms)}`);
+}
+
+/**
+ * Why the run in progress ended, for the run-finished event. Set by the return
+ * that ends it; module state because the run is one per process.
+ */
+let runEnd = "";
+
+function ending(code: number, why: string): number {
+	runEnd = why;
+	return code;
+}
+
+/** Tell a watcher (`build wait`) what just happened. */
+function note(env: Env, event: Omit<RunEvent, "at" | "pid">): void {
+	emitRunEvent(runEventsPath(env.cwd), event);
 }
 
 async function runLoop(
@@ -995,7 +1078,7 @@ async function runLoop(
 		refresh();
 		if (!env.store.run.running) {
 			console.log("loop stopped");
-			return EXIT_OK;
+			return ending(EXIT_OK, "stopped on request");
 		}
 
 		// The notes tripwire: at most one maintenance act, queued before picking
@@ -1019,7 +1102,7 @@ async function runLoop(
 			env.store.run.running = false;
 			persist();
 			console.log(`queue empty after ${iteration - 1} iterations`);
-			return EXIT_OK;
+			return ending(EXIT_OK, "queue empty");
 		}
 
 		// The gate exists to stop one task's leftovers being committed under the
@@ -1038,13 +1121,17 @@ async function runLoop(
 			);
 			env.store.run.running = false;
 			persist();
-			return EXIT_ERROR;
+			return ending(EXIT_ERROR, "halted: the working tree is dirty and checkpoint = require-clean");
 		}
 		if (carried) console.error(`  carrying forward ${task.id}'s unfinished work from the previous attempt`);
 
 		markDoing(env.store, task, await headCommit(env.cwd));
 		env.store.run.iterations = iteration;
 		persist();
+		note(env, { type: "task-started", task: task.id });
+		// A claim is about one session; one left by an earlier attempt must not
+		// excuse this one's empty diff.
+		clearClaim(claimFilePath(env.cwd));
 
 		const prompt = renderAssignmentPrompt(env.store, task, assignmentOptions(env, task));
 
@@ -1097,7 +1184,8 @@ async function runLoop(
 			markBlocked(env.store, current, blocker);
 			persist();
 			console.error(`⊘ ${current.id} blocked by the worker: ${blocker}`);
-			return EXIT_ERROR;
+			note(env, { type: "task-blocked", task: current.id, reason: blocker });
+			return ending(EXIT_ERROR, `halted: the worker blocked ${current.id}: ${blocker}`);
 		}
 
 		// A cut-off *act* is judged on the clock, not on its diff. Sending
@@ -1176,6 +1264,7 @@ async function runLoop(
 				persist();
 				if (!dryRun) await checkpoint(env, live, verdict.reason);
 				console.log(`✓ ${live.id} planned in ${timing} — ${verdict.reason}`);
+				note(env, { type: "task-planned", task: live.id, reason: verdict.reason });
 				continue;
 			}
 
@@ -1184,11 +1273,13 @@ async function runLoop(
 			if (!dryRun) await checkpoint(env, live, live.summary ?? "");
 
 			console.log(`✓ ${live.id} verified in ${timing}`);
+			note(env, { type: "task-passed", task: live.id, reason: verdict.reason });
 			continue;
 		}
 
 		const attempts = recordFailure(env.store, live, verdict.reason);
 		console.error(`✗ ${live.id} rejected (attempt ${attempts}/${env.config.verify.max_attempts}) after ${timing}: ${verdict.reason}`);
+		note(env, { type: "task-rejected", task: live.id, attempts, reason: verdict.reason });
 
 		// A cut-off round that was *also* rejected on its merits leaves a half
 		// batch that broke a rule. That is not salvage, so it goes — but only
@@ -1281,12 +1372,14 @@ async function runLoop(
 				live.research_budget = researchBudgetOf(live, env.config.plan.research_budget);
 				persist();
 				console.error(`↑ ${live.id} promoted to plan — ${live.overflow_reason}; its next steps get decided next`);
+				note(env, { type: "task-planned", task: live.id, reason: `promoted to plan: ${live.overflow_reason ?? "over budget"}` });
 				continue;
 			}
 			markBlocked(env.store, live, `Blocked after ${attempts} attempts: ${verdict.reason}`);
 			persist();
 			console.error("halting: a task the worker cannot finish should not become an unbounded token burn");
-			return EXIT_ERROR;
+			note(env, { type: "task-blocked", task: live.id, attempts, reason: verdict.reason });
+			return ending(EXIT_ERROR, `halted: ${live.id} was rejected ${attempts} times; last: ${verdict.reason}`);
 		}
 		persist();
 	}
@@ -1295,7 +1388,7 @@ async function runLoop(
 	env.store.run.running = false;
 	persist();
 	console.error(`stopped after the ${maxIterations}-iteration cap`);
-	return EXIT_ERROR;
+	return ending(EXIT_ERROR, `stopped after the ${maxIterations}-iteration cap`);
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -1327,6 +1420,8 @@ export async function main(argv: string[]): Promise<number> {
 			return commandDoctor(env, flags);
 		case "stop":
 			return commandStop(env);
+		case "wait":
+			return commandWait(env, flags);
 		case "next":
 			return commandNext(env, flags);
 		case "start":

@@ -333,12 +333,40 @@ which exist only where a task was verified and committed — so every rejected
 iteration, every timeout, and everything happening *inside* an iteration was
 invisible.
 
+## Waiting on a run from outside
+
+The driver appends one JSON line per event to
+`$TMPDIR/build-events-<project>-<hash>.jsonl`: `run-started`, `task-started`,
+`task-passed`, `task-planned`, `task-rejected`, `task-blocked` and
+`run-finished`. Each carries the time, the driver's pid, and where it applies
+the task, the attempt and the reason; `run-finished` carries the exit code and
+why the run ended (`stopped on request`, `queue empty`, `halted: … rejected 3
+times; last: …`, an outage, the iteration cap).
+
+`build wait` blocks on that log, for a script, a phone bridge or another agent
+that should be woken and then decide what to do:
+
+```
+build wait                       # until the run ends; at once if it already has
+build wait --for task            # until any task passes, is rejected or blocks
+build wait --for any --json      # the next event of any kind, as JSON
+build wait --timeout 30m         # give up after 30 minutes (exit 124)
+```
+
+It exits `0` for good news (a pass, a plan round, a stop or an empty queue),
+`1` for anything to look at (a rejection, a block, a halt), and `124` on
+timeout. Waiting for the end of a run that is already over answers at once
+with how it ended, so a watcher that arrives late still learns the state. A
+run whose process disappears without writing `run-finished` is reported as
+killed rather than waited on forever.
+
 ## How a task closes
 
 1. The worker calls `build_complete` with a one-line summary.
 2. Tooling answers the mechanical questions first — the build and test commands
    from `build.toml` run, and a failure short-circuits before any model call.
-   An empty diff is also a hard failure. They are skipped, and reported as
+   An empty diff is also a hard failure, unless the worker said the task was
+   [already done](#a-task-that-is-already-done). They are skipped, and reported as
    skipped, when every file in the diff is documentation: a task that edited
    only NOTES.md can neither break a build nor fix one, and failing it for a
    build that was already broken — or that has no project to run against yet —
@@ -367,6 +395,22 @@ along with the attempt count.
 
 A verifier that is unreachable, or that returns something unparseable, fails
 closed. Silence is never a pass.
+
+### A task that is already done
+
+Sometimes an earlier task delivers a later one's work as well, and the right
+thing for the worker to do is nothing. An empty diff used to be rejected
+mechanically, so the worker was turned down three times for being right and
+the loop halted (cadweb, 2026-12-07: two hours idle on a README row that was
+already there). Now the worker can call `build_complete` with
+`already_done: true` and a summary naming the commit that did it. The build
+and tests still run and still gate it. The verifier then gets the claim,
+labelled as a claim, and the named commits as `git show` prints them, and
+judges those commits as it would a diff. A claim naming no commit in HEAD's
+history shows the last three instead. Under the shell driver the claim reaches
+the driver in a file beside the evidence file
+(`$TMPDIR/build-evidence-<project>-<hash>.claim.json`), cleared when each task
+starts.
 
 A **planning round** skips steps 2 and 3
 entirely. It runs no build and no tests (it changed no code, so there is nothing
@@ -667,6 +711,9 @@ build init                      Write build.toml and build-queue.toml starters
 build doctor [--probe]          Check models, VRAM, git and queue shape
 build status [--all] [--json]   Show the queue (--all includes archived work; --json for programs)
 build stop                      Stop a running build after the current task
+build wait [--for finish|task|any] [--timeout 30m] [--json]
+                                Block until the run ends, a task settles, or any event;
+                                exit 0 good news, 1 look at it, 124 timeout
 build next [--id]               Print the next task's prompt (exit 3 when empty)
 build start                     Claim the next task and print its prompt
 build add <id> <title...>       Append an item (--detail "...", --parent <id>, --level act|plan,

@@ -23,11 +23,13 @@ import { Type } from "typebox";
 import { childEnv, DEFAULT_CONFIG, inheritsWorker, loadConfig, splitModelRef, type Config } from "../src/config.ts";
 import {
 	changedFiles,
+	claimFilePath,
 	commitAll,
 	evidenceFilePath,
 	gatherEvidence,
 	headCommit,
 	isGitRepo,
+	writeClaim,
 	isTreeClean,
 	loopOwnedPaths,
 	truncateMiddle,
@@ -290,7 +292,12 @@ export default function (pi: ExtensionAPI) {
 		};
 	};
 
-	const runVerification = async (ctx: ExtensionContext, task: Task, baseCommit: string): Promise<Verdict> => {
+	const runVerification = async (
+		ctx: ExtensionContext,
+		task: Task,
+		baseCommit: string,
+		alreadyDone?: string,
+	): Promise<Verdict> => {
 		const store = read();
 		const planning = assignmentFor(task) === "plan";
 
@@ -307,6 +314,7 @@ export default function (pi: ExtensionAPI) {
 			maxBytes: config.verify.max_evidence_bytes,
 			maxDiffBytes: config.verify.max_diff_bytes,
 			exclude: ownedPaths(store),
+			alreadyDone,
 			// Only set once a recorded tool has actually run, so a session that
 			// called none reads no file at all.
 			evidenceFile,
@@ -520,6 +528,12 @@ export default function (pi: ExtensionAPI) {
 		promptSnippet: "Call build_complete when the assigned task is done.",
 		parameters: Type.Object({
 			summary: Type.String({ description: "One line describing what changed." }),
+			already_done: Type.Optional(
+				Type.Boolean({
+					description:
+						"True only when an earlier task already delivered all of this one and you changed nothing. Name the commit(s) that did it in the summary; the verifier checks them.",
+				}),
+			),
 		}),
 
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
@@ -540,7 +554,11 @@ export default function (pi: ExtensionAPI) {
 			// verifier — commit it twice, and then fail trying to replace a print
 			// mode session that is about to exit anyway. Record the claim and let
 			// the driver rule on it.
+			const alreadyDone = params.already_done ? params.summary : undefined;
 			if (shellDriven) {
+				// The driver verifies after this process exits, so the claim has to
+				// outlive it. Written where the driver looks, keyed to this task.
+				if (alreadyDone) writeClaim(claimFilePath(cwd), task.id, alreadyDone);
 				return {
 					content: [
 						{
@@ -554,7 +572,7 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			lastVerifierUsage = undefined;
-			const verdict = await runVerification(ctx, task, store.run.base_commit);
+			const verdict = await runVerification(ctx, task, store.run.base_commit, alreadyDone);
 			const usage = lastVerifierUsage;
 
 			if (verdict.pass) {

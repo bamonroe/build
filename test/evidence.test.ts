@@ -6,6 +6,8 @@ import * as path from "node:path";
 import { after, before, test } from "node:test";
 import {
 	changedFiles,
+	claimFilePath,
+	clearClaim,
 	dirtyPaths,
 	collectDiff,
 	commitAll,
@@ -14,8 +16,10 @@ import {
 	headCommit,
 	isTreeClean,
 	loopOwnedPaths,
+	readClaim,
 	revertTo,
 	runCommand,
+	writeClaim,
 } from "../src/evidence.ts";
 
 let repo: string;
@@ -98,6 +102,64 @@ test("no changes at all is itself a hard failure", async () => {
 		maxDiffBytes: 48000,
 	});
 	assert.match(evidence.hardFailure ?? "", /No file changes/);
+});
+
+const unchangedOptions = (alreadyDone?: string, testCommand = "true") => ({
+	cwd: repo,
+	baseCommit: "",
+	testCommand,
+	buildCommand: "",
+	requireTestsPass: true,
+	timeoutMs: 10000,
+	maxBytes: 12000,
+	maxDiffBytes: 48000,
+	alreadyDone,
+});
+
+test("an empty diff claimed already done goes to the verifier with the named commit", async () => {
+	fs.writeFileSync(path.join(repo, "README.md"), "| `loft` | joins sections |\n");
+	git("add", "README.md");
+	git("commit", "-qm", "document loft");
+	const sha = (await headCommit(repo)).slice(0, 7);
+	const evidence = await gatherEvidence({ ...unchangedOptions(`README row added by ${sha}`), baseCommit: await headCommit(repo) });
+	assert.equal(evidence.hardFailure, undefined);
+	assert.match(evidence.alreadyDone?.commits ?? "", /document loft/);
+	assert.match(evidence.alreadyDone?.commits ?? "", /joins sections/);
+	const text = formatEvidence({ id: "t", title: "Document loft" }, evidence);
+	assert.match(text, /## Claimed already done/);
+	assert.match(text, /That is a claim, not evidence/);
+});
+
+test("a claim naming no real commit shows the last three instead", async () => {
+	const evidence = await gatherEvidence({ ...unchangedOptions("it was there already, deadbeefcafe"), baseCommit: await headCommit(repo) });
+	assert.match(evidence.alreadyDone?.commits ?? "", /names no commit in HEAD's history/);
+	assert.match(evidence.alreadyDone?.commits ?? "", /commit [0-9a-f]+ document loft/);
+});
+
+test("a claim does not excuse failing tests", async () => {
+	const evidence = await gatherEvidence({ ...unchangedOptions("done earlier", "exit 4"), baseCommit: await headCommit(repo) });
+	assert.match(evidence.hardFailure ?? "", /exit 4/);
+});
+
+test("a claim on a diff that is not empty changes nothing", async () => {
+	const now = await headCommit(repo);
+	fs.writeFileSync(path.join(repo, "extra.ts"), "export {};\n");
+	try {
+		const evidence = await gatherEvidence({ ...unchangedOptions("done earlier"), baseCommit: now });
+		assert.equal(evidence.alreadyDone, undefined);
+	} finally {
+		fs.rmSync(path.join(repo, "extra.ts"));
+	}
+});
+
+test("a claim is read only for the task that made it", () => {
+	const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "build-claim-")), "claim.json");
+	writeClaim(file, "a.b", "already in 3c9b74f");
+	assert.equal(readClaim(file, "a.b"), "already in 3c9b74f");
+	assert.equal(readClaim(file, "a.c"), undefined);
+	clearClaim(file);
+	assert.equal(readClaim(file, "a.b"), undefined);
+	assert.match(claimFilePath("/srv/proj"), /build-evidence-proj-[0-9a-f]{8}\.claim\.json$/);
 });
 
 test("command output is captured and capped", async () => {

@@ -9,6 +9,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -35,6 +36,12 @@ export interface Evidence {
 	toolEvidence?: string;
 	/** Mechanical failure that short-circuits the model call entirely. */
 	hardFailure?: string;
+	/**
+	 * Present when nothing changed and the worker said the task was already
+	 * delivered: its claim, and the commits it named as git shows them, so the
+	 * verifier judges the tree rather than the worker's word.
+	 */
+	alreadyDone?: { claim: string; commits: string };
 }
 
 /**
@@ -347,6 +354,62 @@ export function evidenceFilePath(cwd: string): string {
 	return path.join(os.tmpdir(), `build-evidence-${path.basename(cwd)}-${tag}.md`);
 }
 
+/** Where the worker's "already done" claim waits for the driver, beside the evidence file. */
+export function claimFilePath(cwd: string): string {
+	return evidenceFilePath(cwd).replace(/\.md$/, ".claim.json");
+}
+
+/** Record that `task` was found already done. Bookkeeping: a failed write never fails the tool. */
+export function writeClaim(file: string, task: string, summary: string): void {
+	try {
+		fsSync.writeFileSync(file, JSON.stringify({ task, summary }));
+	} catch {
+		// Without the claim the empty diff is rejected, as it always was.
+	}
+}
+
+/** The claim for `task`, if the worker made one. A claim for another task is stale and ignored. */
+export function readClaim(file: string, task: string): string | undefined {
+	try {
+		const parsed = JSON.parse(fsSync.readFileSync(file, "utf8")) as { task?: unknown; summary?: unknown };
+		return parsed.task === task && typeof parsed.summary === "string" ? parsed.summary : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export function clearClaim(file: string): void {
+	try {
+		fsSync.rmSync(file, { force: true });
+	} catch {
+		// nothing to clear
+	}
+}
+
+/**
+ * The commits a claim names, as `git show` prints them, or the last three when
+ * it names none that exist. Only commits already in HEAD's history count: the
+ * point is to show what the tree held before this attempt began.
+ */
+export async function claimedCommits(cwd: string, claim: string, maxBytes: number): Promise<string> {
+	const named: string[] = [];
+	for (const token of new Set(claim.match(/\b[0-9a-f]{7,40}\b/g) ?? [])) {
+		const sha = (await git(cwd, ["rev-parse", "--verify", "--quiet", `${token}^{commit}`])).trim();
+		if (!sha || named.includes(sha)) continue;
+		const ancestor = await run("git", ["merge-base", "--is-ancestor", sha, "HEAD"], { cwd }).then(
+			() => true,
+			() => false,
+		);
+		if (ancestor) named.push(sha);
+	}
+	const args = named.length
+		? ["show", "--stat", "--patch", "--format=commit %h %s", ...named]
+		: ["log", "-3", "--stat", "--patch", "--format=commit %h %s"];
+	const shown = (await git(cwd, args)).trim();
+	const heading = named.length ? "" : "(the claim names no commit in HEAD's history; these are the last three)\n";
+	return truncateHead(`${heading}${shown || "(git showed nothing)"}`, maxBytes);
+}
+
 export interface EvidenceOptions {
 	cwd: string;
 	baseCommit: string;
@@ -362,6 +425,12 @@ export interface EvidenceOptions {
 	maxDiffBytes: number;
 	/** Paths kept out of the diff; defaults to the queue and its config. */
 	exclude?: string[];
+	/**
+	 * The worker's claim that the task was already delivered before it began.
+	 * Turns an empty diff from a mechanical failure into a question for the
+	 * verifier, with the named commits as the evidence.
+	 */
+	alreadyDone?: string;
 	/**
 	 * Where the session recorded results from `verify.evidence_tools`. Read if
 	 * it exists; a missing file means the worker called none of them, which is
@@ -450,14 +519,19 @@ export async function gatherEvidence(options: EvidenceOptions): Promise<Evidence
 	const toolEvidence = await readToolEvidence(options.evidenceFile, perPart);
 
 	const failed = commands.find((entry) => !entry.ok);
+	const unchanged = diff === "(no changes)";
+	const claimed = unchanged && options.alreadyDone?.trim() ? options.alreadyDone.trim() : undefined;
 	const hardFailure =
 		options.requireTestsPass && failed
 			? `Command failed (exit ${failed.code}): ${failed.command}\n${failed.output}`
-			: diff === "(no changes)"
+			: unchanged && !claimed
 				? "No file changes were made for this task."
 				: undefined;
+	const alreadyDone = claimed
+		? { claim: claimed, commits: await claimedCommits(options.cwd, claimed, Math.max(perPart, options.maxDiffBytes)) }
+		: undefined;
 
-	return { diff, files, dirty, commands, toolEvidence, hardFailure };
+	return { diff, files, dirty, commands, toolEvidence, hardFailure, alreadyDone };
 }
 
 /**
@@ -482,6 +556,15 @@ export function formatEvidence(task: { id: string; title: string; detail?: strin
 		`## Files changed\n${evidence.files.length ? evidence.files.join("\n") : "(none)"}`,
 		`## Diff\n${evidence.diff}`,
 	];
+	if (evidence.alreadyDone) {
+		sections.push(
+			"## Claimed already done\n" +
+				"This attempt changed no files. The implementer says the task was already delivered before it began: " +
+				`"${evidence.alreadyDone.claim}". That is a claim, not evidence. Pass only if the commits below, ` +
+				"which are already in the tree, do what the task asks.",
+			`## Commits named as already delivering it\n${evidence.alreadyDone.commits}`,
+		);
+	}
 	for (const command of evidence.commands) {
 		sections.push(`## Command: ${command.command}\nexit ${command.code}\n${command.output}`);
 	}
