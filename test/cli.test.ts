@@ -368,6 +368,18 @@ test("an accepted planning round leaves the plan ready for its next round", asyn
 	assert.equal(store.run.current, "");
 });
 
+test("a planning round runs no build and no tests under the driver", async () => {
+	// A failing test command would reject the round if it ran at all; it
+	// writes a marker so the test can tell "not run" from "ran and ignored".
+	const marker = path.join(os.tmpdir(), `build-plan-tests-${process.pid}-${Date.now()}`);
+	const { store } = await planningRound(
+		`node --experimental-strip-types ${cli} add eq.scaffold "Scaffold the Gradle project" --parent eq --level act --kind code --detail "app/build.gradle.kts" --cwd "$PWD" >/dev/null`,
+		{ verify: `\n[verify]\ntest_command = "touch ${marker}; exit 1"\nbuild_command = "touch ${marker}; exit 1"\n` },
+	);
+	assert.equal(fs.existsSync(marker), false, "neither command ran");
+	assert.ok(store.tasks.some((t) => t.id === "eq.scaffold"), "and the round was accepted");
+});
+
 test("a rejected planning round records the attempt against the plan", async () => {
 	// A round of nothing but plans is rejected by the check. If the rejection is
 	// written to a detached copy the attempt count never moves, so max_attempts

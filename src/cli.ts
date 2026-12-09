@@ -175,14 +175,14 @@ function verifierFor(env: Env, signal?: AbortSignal) {
 	return completerFor(env.config.models.verifier, env.config, signal);
 }
 
-async function evidenceFor(env: Env, alreadyDone?: string) {
+async function evidenceFor(env: Env, alreadyDone?: string, runCommands = true) {
 	return gatherEvidence({
 		alreadyDone,
 		cwd: env.cwd,
 		baseCommit: env.store.run.base_commit,
-		testCommand: env.config.verify.test_command,
-		buildCommand: env.config.verify.build_command,
-		requireTestsPass: env.config.verify.require_tests_pass,
+		testCommand: runCommands ? env.config.verify.test_command : "",
+		buildCommand: runCommands ? env.config.verify.build_command : "",
+		requireTestsPass: runCommands ? env.config.verify.require_tests_pass : false,
 		timeoutMs: env.config.verify.timeout_ms,
 		maxBytes: env.config.verify.max_evidence_bytes,
 		maxDiffBytes: env.config.verify.max_diff_bytes,
@@ -203,7 +203,12 @@ async function verifyTask(env: Env, task: Task, signal?: AbortSignal): Promise<V
 		// store is stale by exactly the rows that decide this verdict.
 		env.store = loadStore(env.storeFile);
 		const current = findTask(env.store, task.id) ?? task;
-		const evidence = await evidenceFor(env);
+		// No build and no tests: a round changes queue entries, not code, and its
+		// check reads only the changed files. The driver ran the full suite here
+		// anyway until 2026-12-08, as the in-session extension never did: in
+		// cadweb that was seven minutes of tests on every planning round, a
+		// quarter of all iterations, deciding nothing.
+		const evidence = await evidenceFor(env, undefined, false);
 		return checkPlanRound(env.store, current, evidence.files, env.config);
 	}
 
