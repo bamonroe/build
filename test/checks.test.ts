@@ -201,3 +201,31 @@ test("a failing full check is bisected to the task that broke it, which is undon
 	assert.equal(after.run.verified_commit, afterA);
 	assert.equal(after.run.unchecked, 0);
 });
+
+test("a failing full check with only queue commits since the last green one halts rather than undoing a round", async () => {
+	const repo = newRepo("build-queue-only-");
+	fs.writeFileSync(
+		path.join(repo, "build.toml"),
+		["[models]", 'worker = "ollama/fake"', 'verifier = "ollama/fake"', "[verify]", 'test_command = "exit 1"', "[[verify.suites]]", 'name = "all"', 'command = "true"', 'paths = ["*"]'].join("\n"),
+	);
+	const store = path.join(repo, "build-queue.toml");
+	const queue = (status: string, extraRun = "") =>
+		`[run]\nrunning = false\ncurrent = ""\niterations = 0\n${extraRun}\n[[task]]\nid = "p"\ntitle = "Plan"\nlevel = "act"\nkind = "code"\nstatus = "${status}"\nattempts = 0\n`;
+	fs.writeFileSync(store, queue("todo"));
+	git(repo, "add", "-A");
+	git(repo, "commit", "-qm", "base");
+	const base = await headCommit(repo);
+	fs.writeFileSync(store, queue("done", `verified_commit = "${base}"\nunchecked = 1`));
+	git(repo, "add", "-A");
+	git(repo, "commit", "-qm", "build(p): Plan");
+	const head = await headCommit(repo);
+
+	const result = await run("node", ["--experimental-strip-types", cli, "run", "--max", "1", "--cwd", repo], { cwd: repo }).catch(
+		(error: { stdout?: string; stderr?: string }) => error,
+	);
+	const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+	assert.match(output, /nothing since the last green check changed more than the queue/);
+	assert.doesNotMatch(output, /bisecting/);
+	assert.equal(git(repo, "rev-parse", "HEAD"), head, "nothing was undone");
+	assert.equal(loadStore(store).run.running, false);
+});

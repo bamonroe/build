@@ -33,6 +33,7 @@ import {
 	currentBranch,
 	dirtyPaths,
 	evidenceFilePath,
+	filesOfCommit,
 	gatherEvidence,
 	headCommit,
 	isGitRepo,
@@ -1137,9 +1138,25 @@ async function undoBreakingTask(env: Env, persist: () => void, head: string, fai
 	if (!(await isTreeClean(env.cwd, queueExcludes(env)))) {
 		return haltOnCheck(env, persist, "the full check failed and the working tree has changes the loop did not make", failed);
 	}
+	// Only a commit that changed something besides the queue can have broken
+	// the check. A planning round's commit cannot, and on 2026-12-09 a flaky
+	// test pinned one anyway: ten commits were undone for a round that had
+	// written nothing but queue entries.
+	const work: number[] = [];
+	for (let i = 0; i < commits.length; i++) {
+		if ((await filesOfCommit(env.cwd, commits[i], queueExcludes(env))).length) work.push(i);
+	}
+	if (!work.length) {
+		return haltOnCheck(
+			env,
+			persist,
+			`the full check fails at ${head.slice(0, 7)}, but nothing since the last green check changed more than the queue, so a flaky test or a change outside the loop broke it`,
+			failed,
+		);
+	}
 	// Read before any checkout rewrites the queue file under it.
 	const stop = !env.store.run.running || stopRequested(env.storeFile);
-	const index = await bisectCommits(env, commits);
+	const index = work[await bisectCommits(env, work.map((i) => commits[i]))];
 	const culprit = commits[index];
 	const parent = index > 0 ? commits[index - 1] : base;
 	const subject = await commitSubject(env.cwd, culprit);
@@ -1172,7 +1189,11 @@ async function undoBreakingTask(env: Env, persist: () => void, head: string, fai
 	return undefined;
 }
 
-/** Which of `commits` (oldest first, the last known to fail) first fails the full check. */
+/**
+ * Which of `commits` (oldest first, the last known to fail) first fails the
+ * full check. The last is never run: only queue commits can follow it, so its
+ * tree is the one that just failed.
+ */
 async function bisectCommits(env: Env, commits: string[]): Promise<number> {
 	if (commits.length === 1) return 0;
 	const branch = (await currentBranch(env.cwd)) || (commits.at(-1) ?? "");

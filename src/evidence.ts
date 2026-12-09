@@ -221,6 +221,14 @@ export async function commitsSince(cwd: string, base: string): Promise<string[]>
 		.filter(Boolean);
 }
 
+/** The files one commit changed, leaving out `exclude` (the loop's own queue files). */
+export async function filesOfCommit(cwd: string, commit: string, exclude: string[] = []): Promise<string[]> {
+	return (await git(cwd, ["diff-tree", "--no-commit-id", "--name-only", "-r", commit, ...excludeSpecs(exclude)]))
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean);
+}
+
 export async function commitSubject(cwd: string, commit: string): Promise<string> {
 	return (await git(cwd, ["log", "-1", "--format=%s", commit])).trim();
 }
