@@ -786,3 +786,43 @@ test("a stop written while a run holds the queue survives the run's next save", 
 	assert.equal(stopRequested(path.join(dir, "missing.toml")), false, "an unreadable queue asks for nothing");
 	fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("a stop asked for during an attempt survives the attempt's rejection", async () => {
+	// The revert after a rejection restores the committed queue file, which
+	// says running = true, so the stop was wiped and the run went on to the
+	// retry (cadweb, 2026-12-09).
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-stop-reject-"));
+	const bin = fs.mkdtempSync(path.join(os.tmpdir(), "build-stop-reject-bin-"));
+	execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+	execFileSync("git", ["config", "user.email", "t@t"], { cwd: repo });
+	execFileSync("git", ["config", "user.name", "t"], { cwd: repo });
+	fs.writeFileSync(
+		path.join(repo, "build.toml"),
+		`[models]\nworker = "ollama/fake"\nverifier = "ollama/fake"\n\n[loop]\ncheckpoint = "commit"\n\n[verify]\n` +
+			// The stop arrives while the tests run, as `!build stop` does: after
+			// the driver has re-read the queue for the worker's session.
+			`test_command = "node --experimental-strip-types ${cli} stop --cwd . >/dev/null; exit 1"\n`,
+	);
+	fs.writeFileSync(
+		path.join(repo, "build-queue.toml"),
+		// Committed running, as cadweb commits it before each start.
+		`[run]\nrunning = true\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "t"\ntitle = "Write the file"\nlevel = "act"\nkind = "code"\nstatus = "todo"\nattempts = 0\n`,
+	);
+	execFileSync("git", ["add", "-A"], { cwd: repo });
+	execFileSync("git", ["commit", "-qm", "base"], { cwd: repo });
+	fs.writeFileSync(
+		path.join(bin, "pi"),
+		"#!/bin/sh\necho work > work.js\n",
+		{ mode: 0o755 },
+	);
+
+	const result = await run("node", ["--experimental-strip-types", cli, "run", "--max", "3", "--cwd", repo], {
+		cwd: repo,
+		env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+	}).catch((error: { stdout?: string; stderr?: string }) => error);
+
+	const store = loadStore(path.join(repo, "build-queue.toml"));
+	assert.equal(store.tasks[0].attempts, 1, "the retry never ran");
+	assert.equal(store.run.running, false);
+	assert.match(result.stdout ?? "", /loop stopped/);
+});

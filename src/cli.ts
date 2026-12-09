@@ -1499,8 +1499,13 @@ async function runLoop(
 			} else {
 				env.store.run.carried = "";
 				const base = env.store.run.base_commit ?? "";
+				// The revert puts the committed queue file back, and with it
+				// running = true: a `build stop` written during the attempt was
+				// wiped, and the run went on to the retry (cadweb, 2026-12-09).
+				const stop = stopRequested(env.storeFile);
 				if (await revertTo(env.cwd, base)) console.error(`  reverted the working tree to ${base.slice(0, 7)}`);
 				else console.error("  could not revert the working tree; the next iteration may refuse to start");
+				if (stop) env.store.run.running = false;
 			}
 		}
 
