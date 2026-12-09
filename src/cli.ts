@@ -1169,6 +1169,9 @@ async function undoBreakingTask(env: Env, persist: () => void, head: string, fai
 	await resetHard(env.cwd, parent);
 	env.store = loadStore(env.storeFile);
 	env.store.run = { ...run, running: run.running && !stop, current: "", carried: "", base_commit: parent, verified_commit: parent, unchecked: 0 };
+	// The reset put back the committed run state, which a persist() would read
+	// as a stop when it says running = false; write the live state over it.
+	saveStore(env.storeFile, env.store);
 	const task = findTask(env.store, taskId);
 	if (!task) return haltOnCheck(env, persist, `the full check first fails at ${culprit.slice(0, 7)}, and its task ${taskId} is not in the queue it left`, failed);
 
@@ -1527,6 +1530,12 @@ async function runLoop(
 				if (await revertTo(env.cwd, base)) console.error(`  reverted the working tree to ${base.slice(0, 7)}`);
 				else console.error("  could not revert the working tree; the next iteration may refuse to start");
 				if (stop) env.store.run.running = false;
+				// The revert also put back the committed run state, which says
+				// running = false whenever the last commit was made while a stop
+				// was pending, and persist() reads a stop on disk as asked for: the
+				// first rejection after such a restart ended the run (cadweb,
+				// 2026-12-09). Write the live state over it at once.
+				if (!dryRun) saveStore(env.storeFile, env.store);
 			}
 		}
 

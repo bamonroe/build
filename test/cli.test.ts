@@ -826,3 +826,34 @@ test("a stop asked for during an attempt survives the attempt's rejection", asyn
 	assert.equal(store.run.running, false);
 	assert.match(result.stdout ?? "", /loop stopped/);
 });
+
+test("a rejection after a restart does not read the committed stop as a new one", async () => {
+	// The last commit was made while a stop was pending, so the committed queue
+	// says running = false. The revert after the first rejection put that back
+	// and the next save read it as a stop, ending the run after one attempt
+	// (cadweb, 2026-12-09).
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-restart-reject-"));
+	const bin = fs.mkdtempSync(path.join(os.tmpdir(), "build-restart-reject-bin-"));
+	execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+	execFileSync("git", ["config", "user.email", "t@t"], { cwd: repo });
+	execFileSync("git", ["config", "user.name", "t"], { cwd: repo });
+	fs.writeFileSync(
+		path.join(repo, "build.toml"),
+		`[models]\nworker = "ollama/fake"\nverifier = "ollama/fake"\n\n[loop]\ncheckpoint = "commit"\n\n[verify]\ntest_command = "exit 1"\nmax_attempts = 2\n`,
+	);
+	fs.writeFileSync(
+		path.join(repo, "build-queue.toml"),
+		`[run]\nrunning = false\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "t"\ntitle = "Write the file"\nlevel = "act"\nkind = "code"\nstatus = "todo"\nattempts = 0\n`,
+	);
+	execFileSync("git", ["add", "-A"], { cwd: repo });
+	execFileSync("git", ["commit", "-qm", "base"], { cwd: repo });
+	fs.writeFileSync(path.join(bin, "pi"), "#!/bin/sh\necho work > work.js\n", { mode: 0o755 });
+
+	await run("node", ["--experimental-strip-types", cli, "run", "--max", "3", "--cwd", repo], {
+		cwd: repo,
+		env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+	}).catch((error: { stdout?: string; stderr?: string }) => error);
+
+	const store = loadStore(path.join(repo, "build-queue.toml"));
+	assert.equal(store.tasks[0].attempts, 2, "the run ended after the first rejection");
+});
