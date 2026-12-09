@@ -5,6 +5,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { Suite } from "./checks.ts";
 import { isRaw, parseToml } from "./toml.ts";
 
 export interface Config {
@@ -71,6 +72,22 @@ export interface Config {
 		 * entry costs verifier context on every task that calls it.
 		 */
 		evidence_tools: string[];
+		/**
+		 * `[[verify.suites]]`: checks chosen by the paths a task changed.
+		 *
+		 * Empty, every task runs `build_command` and `test_command`. Set, a task
+		 * runs only the suites its diff touches, and the two commands become the
+		 * full check run at checkpoints (`full_every`, and before a run ends). A
+		 * full check that fails is bisected to the task that broke it, which is
+		 * rejected and undone with everything after it. See src/checks.ts.
+		 */
+		suites: Suite[];
+		/**
+		 * Accepted acts between full checks when `suites` is set. 0 runs the full
+		 * check only when the run ends. The more acts between checks, the less
+		 * time on tests and the more work a failure undoes.
+		 */
+		full_every: number;
 		require_tests_pass: boolean;
 		max_evidence_bytes: number;
 		/**
@@ -389,6 +406,8 @@ export const DEFAULT_CONFIG: Config = {
 		build_command: "",
 		worker_check: "",
 		evidence_tools: [],
+		suites: [],
+		full_every: 0,
 		require_tests_pass: true,
 		max_evidence_bytes: 12000,
 		max_diff_bytes: 48000,
@@ -499,6 +518,26 @@ function pickEnv(doc: Plain): Record<string, string> {
 	return out;
 }
 
+/**
+ * `[[verify.suites]]`. The TOML reader keeps a dotted header as one flat key,
+ * so the array sits at the top under "verify.suites". An entry with no command
+ * or no paths could never run, so it is dropped rather than half-read.
+ */
+function pickSuites(doc: Plain): Suite[] {
+	const rows = doc["verify.suites"];
+	if (!Array.isArray(rows)) return [];
+	const suites: Suite[] = [];
+	for (const row of rows) {
+		if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+		const table = row as Plain;
+		const command = pickString(table, "command", "");
+		const paths = pickStringArray(table, "paths", []);
+		if (!command || !paths.length) continue;
+		suites.push({ name: pickString(table, "name", command), command, paths });
+	}
+	return suites;
+}
+
 function section(doc: Plain, name: string): Plain {
 	const value = doc[name];
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as Plain) : {};
@@ -548,6 +587,8 @@ export function parseConfig(text: string): Config {
 			build_command: pickString(verify, "build_command", DEFAULT_CONFIG.verify.build_command),
 			worker_check: pickString(verify, "worker_check", DEFAULT_CONFIG.verify.worker_check),
 			evidence_tools: pickStringArray(verify, "evidence_tools", DEFAULT_CONFIG.verify.evidence_tools),
+			suites: pickSuites(doc),
+			full_every: Math.max(0, Math.floor(pickNumber(verify, "full_every", DEFAULT_CONFIG.verify.full_every))),
 			require_tests_pass: pickBool(verify, "require_tests_pass", DEFAULT_CONFIG.verify.require_tests_pass),
 			max_evidence_bytes: pickNumber(verify, "max_evidence_bytes", DEFAULT_CONFIG.verify.max_evidence_bytes),
 			max_diff_bytes: pickNumber(verify, "max_diff_bytes", DEFAULT_CONFIG.verify.max_diff_bytes),

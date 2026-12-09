@@ -65,6 +65,18 @@ build_command = ""
 evidence_tools = []
 require_tests_pass = true
 
+# Checks chosen by path. With suites, a task runs only those its diff touches,
+# and build_command/test_command become the full check, run every full_every
+# accepted acts (0: only when the run ends). A failing full check is bisected
+# to the task that broke it, which is rejected and undone with what followed.
+#
+#   full_every = 5
+#
+#   [[verify.suites]]
+#   name = "server"
+#   command = "pytest -q"
+#   paths = ["server/", "pyproject.toml"]
+
 # Split three ways: build output, test output, tool evidence. Logs compress
 # well — the tail carries the verdict — so a third each costs little.
 max_evidence_bytes = 12000

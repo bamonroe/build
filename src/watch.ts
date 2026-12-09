@@ -25,6 +25,10 @@ export type RunEventType =
 	| "task-planned"
 	| "task-rejected"
 	| "task-blocked"
+	/** The full check passed at a checkpoint (`verify.suites`). */
+	| "check-passed"
+	/** The full check failed and no task could take the blame; the run halts. */
+	| "check-failed"
 	| "run-finished";
 
 export interface RunEvent {
@@ -139,6 +143,7 @@ export function exitCodeFor(event: RunEvent): number {
 	switch (event.type) {
 		case "task-rejected":
 		case "task-blocked":
+		case "check-failed":
 			return 1;
 		case "run-finished":
 			return event.code ? 1 : 0;

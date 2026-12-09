@@ -24,9 +24,13 @@ import { diagnose, formatChecks } from "./doctor.ts";
 import { clockTime, describePhases, formatDuration, stampConsole } from "./clock.ts";
 import { describeTelemetry, emptyTelemetry, outputCapNote, SessionMonitor, type RunTelemetry } from "./events.ts";
 import {
+	checkout,
 	claimFilePath,
 	clearClaim,
 	commitAll,
+	commitsSince,
+	commitSubject,
+	currentBranch,
 	dirtyPaths,
 	evidenceFilePath,
 	gatherEvidence,
@@ -35,9 +39,12 @@ import {
 	isTreeClean,
 	loopOwnedPaths,
 	readClaim,
+	resetHard,
 	revertTo,
 	runCommand,
+	type CommandRun,
 } from "./evidence.ts";
+import { failedRun, firstFailing, taskOfSubject } from "./checks.ts";
 import { renderAssignmentPrompt, type PromptOptions } from "./prompt.ts";
 import { maintainNotes } from "./notes.ts";
 import { checkPlanRound, type PlanVerdict } from "./plan.ts";
@@ -183,6 +190,7 @@ async function evidenceFor(env: Env, alreadyDone?: string, runCommands = true) {
 		testCommand: runCommands ? env.config.verify.test_command : "",
 		buildCommand: runCommands ? env.config.verify.build_command : "",
 		requireTestsPass: runCommands ? env.config.verify.require_tests_pass : false,
+		suites: runCommands ? env.config.verify.suites : [],
 		timeoutMs: env.config.verify.timeout_ms,
 		maxBytes: env.config.verify.max_evidence_bytes,
 		maxDiffBytes: env.config.verify.max_diff_bytes,
@@ -969,6 +977,11 @@ async function timedRun(env: Env, flags: Flags, dryRun: boolean, maxIterations: 
 
 	env.store.run.running = true;
 	env.store.run.iterations = 0;
+	// The first run with split checks takes the tree it starts on as green: the
+	// full check has to have somewhere to bisect from.
+	if (!dryRun && splitChecks(env) && !env.store.run.verified_commit) {
+		env.store.run.verified_commit = await headCommit(env.cwd);
+	}
 	persist();
 	underWay = true;
 	runEnd = "";
@@ -1063,6 +1076,130 @@ function ending(code: number, why: string): number {
 	return code;
 }
 
+/** Whether `verify.suites` splits the checks into per-task suites and a full check at checkpoints. */
+function splitChecks(env: Env): boolean {
+	const verify = env.config.verify;
+	return verify.enabled && verify.suites.length > 0 && !!(verify.build_command.trim() || verify.test_command.trim());
+}
+
+/** The full build and test commands, stopping at the first that fails. */
+async function runFullCheck(env: Env): Promise<CommandRun[]> {
+	const runs: CommandRun[] = [];
+	const maxBytes = Math.max(1000, Math.floor(env.config.verify.max_evidence_bytes / 2));
+	for (const command of [env.config.verify.build_command, env.config.verify.test_command]) {
+		if (!command.trim()) continue;
+		const result = await runCommand(env.cwd, command, env.config.verify.timeout_ms, maxBytes, childEnv(env.config));
+		runs.push(result);
+		if (!result.ok) break;
+	}
+	return runs;
+}
+
+/**
+ * The full check, at a checkpoint: every `full_every` acts, and before a run
+ * ends. Undefined to carry on; an exit code when the run has to end.
+ *
+ * A failure is run once more before anything is undone, since a flaky test
+ * should not cost several tasks' work.
+ */
+async function fullCheckpoint(env: Env, persist: () => void, why: string): Promise<number | undefined> {
+	if (!splitChecks(env) || !(env.store.run.unchecked ?? 0)) return undefined;
+	const head = await headCommit(env.cwd);
+	console.log(`[build] full check (${why}) at ${head.slice(0, 7)}, ${env.store.run.unchecked} act(s) since the last one`);
+	const started = Date.now();
+	let failed = failedRun(await runFullCheck(env));
+	if (failed) {
+		console.error(`  the full check failed (${failed.command}); running it once more to rule out a flaky test`);
+		failed = failedRun(await runFullCheck(env));
+	}
+	if (!failed) {
+		env.store.run.verified_commit = head;
+		env.store.run.unchecked = 0;
+		persist();
+		console.log(`✓ full check passed in ${formatDuration(Date.now() - started)}`);
+		note(env, { type: "check-passed", reason: `the full check passed at ${head.slice(0, 7)} (${why})` });
+		return undefined;
+	}
+	return undoBreakingTask(env, persist, head, failed);
+}
+
+/**
+ * Find the commit that broke the full check, reject its task, and undo it and
+ * everything after it. The task goes back in the queue with the failing output
+ * as its rejection; the acts after it are redone on the tree it left.
+ */
+async function undoBreakingTask(env: Env, persist: () => void, head: string, failed: CommandRun): Promise<number | undefined> {
+	const base = env.store.run.verified_commit ?? "";
+	const commits = await commitsSince(env.cwd, base);
+	if (!commits.length || commits.at(-1) !== head) {
+		return haltOnCheck(env, persist, `the full check fails at ${head.slice(0, 7)} and there is no green commit to bisect from`, failed);
+	}
+	if (!(await isTreeClean(env.cwd, queueExcludes(env)))) {
+		return haltOnCheck(env, persist, "the full check failed and the working tree has changes the loop did not make", failed);
+	}
+	// Read before any checkout rewrites the queue file under it.
+	const stop = !env.store.run.running || stopRequested(env.storeFile);
+	const index = await bisectCommits(env, commits);
+	const culprit = commits[index];
+	const parent = index > 0 ? commits[index - 1] : base;
+	const subject = await commitSubject(env.cwd, culprit);
+	const taskId = taskOfSubject(subject, env.config.loop.commit_prefix);
+	if (!taskId) {
+		return haltOnCheck(env, persist, `the full check first fails at ${culprit.slice(0, 7)} ("${subject}"), which no loop task made`, failed);
+	}
+	const undone = await Promise.all(commits.slice(index).map((commit) => commitSubject(env.cwd, commit)));
+	const run = { ...env.store.run };
+	await resetHard(env.cwd, parent);
+	env.store = loadStore(env.storeFile);
+	env.store.run = { ...run, running: run.running && !stop, current: "", carried: "", base_commit: parent, verified_commit: parent, unchecked: 0 };
+	const task = findTask(env.store, taskId);
+	if (!task) return haltOnCheck(env, persist, `the full check first fails at ${culprit.slice(0, 7)}, and its task ${taskId} is not in the queue it left`, failed);
+
+	const reason =
+		`The full check failed once this task landed, found by bisecting the ${commits.length} commit(s) since the last green check, ` +
+		`so it and the ${undone.length - 1} commit(s) after it were undone. ${failed.command} exited ${failed.code}:\n${failed.output}`;
+	const attempts = recordFailure(env.store, task, reason);
+	console.error(`✗ ${taskId} broke the full check; undid ${undone.length} commit(s) back to ${parent.slice(0, 7)}:\n  ${undone.join("\n  ")}`);
+	note(env, { type: "task-rejected", task: taskId, attempts, reason });
+	if (attempts >= env.config.verify.max_attempts) {
+		markBlocked(env.store, task, `Blocked after ${attempts} attempts: ${reason}`);
+		env.store.run.running = false;
+		persist();
+		note(env, { type: "task-blocked", task: taskId, attempts, reason });
+		return ending(EXIT_ERROR, `halted: ${taskId} was rejected ${attempts} times; last: it broke the full check`);
+	}
+	persist();
+	return undefined;
+}
+
+/** Which of `commits` (oldest first, the last known to fail) first fails the full check. */
+async function bisectCommits(env: Env, commits: string[]): Promise<number> {
+	if (commits.length === 1) return 0;
+	const branch = (await currentBranch(env.cwd)) || (commits.at(-1) ?? "");
+	console.error(`  bisecting the ${commits.length} commit(s) since the last green check`);
+	try {
+		return await firstFailing(commits.length, async (index) => {
+			// Forced: the only local changes are the loop's own files, which the
+			// caller rewrites from memory once the search is over.
+			if (!(await checkout(env.cwd, commits[index], true))) throw new Error(`could not check out ${commits[index]}`);
+			const fails = !!failedRun(await runFullCheck(env));
+			console.error(`  ${commits[index].slice(0, 7)} ${fails ? "fails" : "passes"}`);
+			return fails;
+		});
+	} finally {
+		await checkout(env.cwd, branch, true);
+	}
+}
+
+function haltOnCheck(env: Env, persist: () => void, why: string, failed: CommandRun): number {
+	env.store.run.running = false;
+	persist();
+	const reason = `${why}. ${failed.command} exited ${failed.code}:\n${failed.output}`;
+	console.error(`halting: ${reason}`);
+	note(env, { type: "check-failed", reason });
+	return ending(EXIT_ERROR, `halted: ${why}`);
+}
+
 /** Tell a watcher (`build wait`) what just happened. */
 function note(env: Env, event: Omit<RunEvent, "at" | "pid">): void {
 	emitRunEvent(runEventsPath(env.cwd), event);
@@ -1082,6 +1219,10 @@ async function runLoop(
 	for (let iteration = 1; iteration <= maxIterations; iteration++) {
 		refresh();
 		if (!env.store.run.running) {
+			if (!dryRun) {
+				const code = await fullCheckpoint(env, persist, "the run is stopping");
+				if (code !== undefined) return code;
+			}
 			console.log("loop stopped");
 			return ending(EXIT_OK, "stopped on request");
 		}
@@ -1104,6 +1245,13 @@ async function runLoop(
 
 		const task = nextReady(env.store);
 		if (!task) {
+			// A full check that undoes a task puts it back in the queue, so the
+			// queue is only empty once the check has passed.
+			if (!dryRun) {
+				const code = await fullCheckpoint(env, persist, "the queue is empty");
+				if (code !== undefined) return code;
+				if (nextReady(env.store)) continue;
+			}
 			env.store.run.running = false;
 			persist();
 			console.log(`queue empty after ${iteration - 1} iterations`);
@@ -1274,11 +1422,17 @@ async function runLoop(
 			}
 
 			markDone(env.store, live, verdict.reason);
+			if (!planning && splitChecks(env)) env.store.run.unchecked = (env.store.run.unchecked ?? 0) + 1;
 			persist();
 			if (!dryRun) await checkpoint(env, live, live.summary ?? "");
 
 			console.log(`✓ ${live.id} verified in ${timing}`);
 			note(env, { type: "task-passed", task: live.id, reason: verdict.reason });
+			const every = env.config.verify.full_every;
+			if (!dryRun && every > 0 && (env.store.run.unchecked ?? 0) >= every) {
+				const code = await fullCheckpoint(env, persist, `${every} acts since the last one`);
+				if (code !== undefined) return code;
+			}
 			continue;
 		}
 

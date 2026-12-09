@@ -680,6 +680,21 @@ matter most:
   tooling has to go on. Either way the rule is the same and is the part that
   matters: you cannot compile in your head, and do not finish on a failing
   build.
+- `[[verify.suites]]` and `verify.full_every` — checks chosen by path. With no
+  suites, every task runs `build_command` and `test_command`. With suites, a
+  task runs only the suites whose `paths` its diff touches (a trailing `/` is a
+  directory, a slash-less glob such as `*.md` matches a name anywhere), and the
+  two commands become the **full check**, run every `full_every` accepted acts
+  (`0`: only at the end) and before a run ends on a stop or an empty queue. A
+  full check that fails runs once more, to rule out a flaky test, and is then
+  bisected over the commits since the last green one (`run.verified_commit`).
+  The first failing commit's task is rejected with the failing output, and it
+  and every commit after it are undone with `git reset --hard`; their tasks go
+  back in the queue. A failure no loop commit can take halts the run with a
+  `check-failed` event. The verifier is told which suites ran and that the full
+  commands wait for the checkpoint. Measured in cadweb (2026-12-09): the full
+  check was about 2½ minutes on every task, run twice (worker and verifier),
+  against well under a minute of editing.
 - A killed attempt also hands its **reasoning** to its retry. The message being
   generated when the budget runs out never finishes, so it never reaches the
   session file; the driver reads the live event stream instead and keeps the

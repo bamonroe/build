@@ -14,6 +14,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { type Suite, suitesFor, suitesNote } from "./checks.ts";
 
 const run = promisify(execFile);
 
@@ -36,6 +37,8 @@ export interface Evidence {
 	toolEvidence?: string;
 	/** Mechanical failure that short-circuits the model call entirely. */
 	hardFailure?: string;
+	/** Which checks ran and why, when `verify.suites` chose them by path. */
+	checksNote?: string;
 	/**
 	 * Present when the worker said all or part of the task was already
 	 * delivered before it began: its claim, and the commits it named as git
@@ -202,6 +205,50 @@ function statusPath(line: string): string {
 	const arrow = body.indexOf(" -> ");
 	const file = arrow === -1 ? body : body.slice(arrow + 4);
 	return file.replace(/^"(.*)"$/, "$1");
+}
+
+/** Commits after `base` up to HEAD, oldest first; empty when `base` is not an ancestor. */
+export async function commitsSince(cwd: string, base: string): Promise<string[]> {
+	if (!base) return [];
+	try {
+		await run("git", ["merge-base", "--is-ancestor", base, "HEAD"], { cwd });
+	} catch {
+		return [];
+	}
+	return (await git(cwd, ["rev-list", "--reverse", "--first-parent", `${base}..HEAD`]))
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean);
+}
+
+export async function commitSubject(cwd: string, commit: string): Promise<string> {
+	return (await git(cwd, ["log", "-1", "--format=%s", commit])).trim();
+}
+
+/** The branch HEAD is on, or "" when it is detached. */
+export async function currentBranch(cwd: string): Promise<string> {
+	return (await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim();
+}
+
+/** Check out a commit or branch; false when git refused. `force` discards local edits. */
+export async function checkout(cwd: string, target: string, force = false): Promise<boolean> {
+	try {
+		await run("git", ["checkout", "--quiet", ...(force ? ["--force"] : []), target], { cwd });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Move the branch back to `commit` and drop everything after it.
+ *
+ * Unlike revertTo, this does move HEAD: it is for undoing commits the loop
+ * itself made, once a full check has named the first one that broke.
+ */
+export async function resetHard(cwd: string, commit: string): Promise<void> {
+	await git(cwd, ["reset", "--hard", commit]);
+	await git(cwd, ["clean", "-fd"]);
 }
 
 export async function commitAll(cwd: string, message: string): Promise<boolean> {
@@ -489,6 +536,11 @@ export interface EvidenceOptions {
 	 */
 	evidenceFile?: string;
 	/**
+	 * `verify.suites`. Non-empty, the suites the diff touches run in place of
+	 * the build and test commands, which wait for the loop's full check.
+	 */
+	suites?: Suite[];
+	/**
 	 * The environment the build and test commands run in. Undefined inherits
 	 * this process's, which is what a caller with no project `[env]` wants.
 	 */
@@ -555,7 +607,11 @@ export async function gatherEvidence(options: EvidenceOptions): Promise<Evidence
 	// weigh, not a gap it has to infer from a missing section.
 	const skip = documentationOnly(files);
 	const commands: CommandRun[] = [];
-	for (const command of [options.buildCommand, options.testCommand]) {
+	const bySuite = options.suites?.length && (options.buildCommand.trim() || options.testCommand.trim());
+	const chosen = bySuite ? suitesFor(options.suites ?? [], files) : [];
+	const checksNote = bySuite && !skip ? suitesNote(chosen) : undefined;
+	const planned = bySuite ? chosen.map((suite) => suite.command) : [options.buildCommand, options.testCommand];
+	for (const command of planned) {
 		if (!command.trim()) continue;
 		commands.push(
 			skip
@@ -586,7 +642,7 @@ export async function gatherEvidence(options: EvidenceOptions): Promise<Evidence
 			}
 		: undefined;
 
-	return { diff, files, dirty, commands, toolEvidence, hardFailure, alreadyDone };
+	return { diff, files, dirty, commands, toolEvidence, hardFailure, alreadyDone, checksNote };
 }
 
 /**
@@ -624,6 +680,7 @@ export function formatEvidence(task: { id: string; title: string; detail?: strin
 			`## Commits named as already delivering it\n${evidence.alreadyDone.commits}`,
 		);
 	}
+	if (evidence.checksNote) sections.push(`## Checks\n${evidence.checksNote}`);
 	for (const command of evidence.commands) {
 		sections.push(`## Command: ${command.command}\nexit ${command.code}\n${command.output}`);
 	}

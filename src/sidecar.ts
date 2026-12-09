@@ -51,6 +51,13 @@ export interface RunState {
 	 * through exactly this task's mess and nobody else's.
 	 */
 	carried?: string;
+	/**
+	 * The last commit the full check passed on, when `verify.suites` splits the
+	 * checks. A failing checkpoint bisects the commits after it.
+	 */
+	verified_commit?: string;
+	/** Acts accepted since that commit, counted toward `verify.full_every`. */
+	unchecked?: number;
 }
 
 export interface Sidecar {
@@ -69,7 +76,16 @@ const HEADER =
 	"# about the work itself is recorded here.";
 
 export function emptyRunState(): RunState {
-	return { running: false, current: "", iterations: 0, base_commit: "", last_failure: "", carried: "" };
+	return {
+		running: false,
+		current: "",
+		iterations: 0,
+		base_commit: "",
+		last_failure: "",
+		carried: "",
+		verified_commit: "",
+		unchecked: 0,
+	};
 }
 
 export function emptySidecar(): Sidecar {
@@ -136,6 +152,8 @@ export function parseSidecar(text: string): Sidecar {
 			base_commit: asString(runTable.base_commit),
 			last_failure: asString(runTable.last_failure),
 			carried: asString(runTable.carried),
+			verified_commit: asString(runTable.verified_commit),
+			unchecked: asNumber(runTable.unchecked),
 		},
 		tasks,
 	};
