@@ -38,7 +38,10 @@ export interface RunState {
 	running: boolean;
 	current: string;
 	iterations: number;
+	/** Where the current task began, across all its attempts: what its evidence is diffed from. */
 	base_commit: string;
+	/** Where the current attempt began: what a rejection reverts to. */
+	attempt_commit?: string;
 	last_failure: string;
 	/**
 	 * The task whose unfinished work is deliberately still on disk.
@@ -81,6 +84,7 @@ export function emptyRunState(): RunState {
 		current: "",
 		iterations: 0,
 		base_commit: "",
+		attempt_commit: "",
 		last_failure: "",
 		carried: "",
 		verified_commit: "",
@@ -150,6 +154,7 @@ export function parseSidecar(text: string): Sidecar {
 			current: asString(runTable.current),
 			iterations: asNumber(runTable.iterations),
 			base_commit: asString(runTable.base_commit),
+			attempt_commit: asString(runTable.attempt_commit),
 			last_failure: asString(runTable.last_failure),
 			carried: asString(runTable.carried),
 			verified_commit: asString(runTable.verified_commit),

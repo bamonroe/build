@@ -468,6 +468,7 @@ export function parseStore(text: string, options: ParseOptions = {}): Store {
 			current: asString(runTable.current),
 			iterations: asNumber(runTable.iterations),
 			base_commit: asString(runTable.base_commit),
+			attempt_commit: asString(runTable.attempt_commit),
 			last_failure: asString(runTable.last_failure),
 			carried: asString(runTable.carried),
 			verified_commit: asString(runTable.verified_commit),
@@ -1028,11 +1029,28 @@ export function createTask(store: Store, fields: NewTask): Task {
 	return task;
 }
 
-export function markDoing(store: Store, task: Task, baseCommit: string): void {
+/** Whether earlier attempts at `task` left commits of their own under the current attempt. */
+export function hasCommittedWork(store: Store, task: Task): boolean {
+	const { current, base_commit: base, attempt_commit: attempt } = store.run;
+	return assignmentFor(task) === "act" && task.attempts > 0 && current === task.id && !!base && !!attempt && base !== attempt;
+}
+
+/**
+ * Start an attempt at `task` from `head`.
+ *
+ * A retry keeps the commit its first attempt started from. A worker that
+ * commits as it goes leaves a rejected attempt's commits in place, and moving
+ * the base past them showed the verifier only the last attempt's few lines: a
+ * finished 45-file task was blocked over a one-line diff (cadweb, 2026-12-26).
+ * A plan's round is judged on what it changed itself, so its base always moves.
+ */
+export function markDoing(store: Store, task: Task, head: string): void {
+	const retry = assignmentFor(task) === "act" && task.attempts > 0 && store.run.current === task.id && !!store.run.base_commit;
 	task.status = "doing";
 	task.started_at = task.started_at ?? new Date().toISOString();
 	store.run.current = task.id;
-	store.run.base_commit = baseCommit;
+	if (!retry) store.run.base_commit = head;
+	store.run.attempt_commit = head;
 	// A retry of the same task must keep the reason it was rejected; only a
 	// task nobody has attempted yet starts with a clean slate.
 	if (task.attempts === 0) store.run.last_failure = "";

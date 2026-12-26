@@ -62,6 +62,8 @@ export interface PromptOptions {
 	interruptedThinking?: string;
 	/** True when the previous attempt's unfinished edits are still on disk. */
 	carriedWork?: boolean;
+	/** Earlier attempts at this task made commits, which a rejection leaves in place. */
+	committedWork?: boolean;
 }
 
 /**
@@ -687,7 +689,10 @@ export function renderActPrompt(store: Store, task: Task, options: PromptOptions
 		options,
 		options.carriedWork
 			? "Its edits are still on disk. Address exactly what is missing. Do not redesign work that was already accepted."
-			: "Its edits were discarded when it was rejected: every file is as it was before that attempt began. " +
+			: options.committedWork
+				? "The commits earlier attempts made for this task are still in place, and the verifier sees them together with yours. " +
+					"Read them with `git log` and `git diff` first, then address exactly what is missing."
+				: "Its edits were discarded when it was rejected: every file is as it was before that attempt began. " +
 					"Do the whole task again, including any part the rejection says was fine, and this time cover what it says is missing.",
 	);
 	if (rejected) parts.push(rejected);

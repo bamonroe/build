@@ -51,6 +51,7 @@ import {
 	levelOf,
 	loadStore,
 	markBlocked,
+	hasCommittedWork,
 	markDoing,
 	markDone,
 	markOverflow,
@@ -419,6 +420,7 @@ export default function (pi: ExtensionAPI) {
 			// retry deserves them whichever driver picks it up.
 			interruptedThinking: task.interrupted_thinking,
 			carriedWork: store.run.carried === task.id,
+			committedWork: hasCommittedWork(store, task),
 			testCommand: config.verify.test_command,
 		});
 

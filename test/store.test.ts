@@ -8,6 +8,7 @@ import {
 	isPromotable,
 	isLeaf,
 	markBlocked,
+	hasCommittedWork,
 	markDoing,
 	markDone,
 	nextReady,
@@ -160,6 +161,25 @@ test("retrying the same task keeps the rejection reason", () => {
 	recordFailure(store, store.tasks[1], "the route is never registered");
 	markDoing(store, store.tasks[1], "abc123");
 	assert.equal(store.run.last_failure, "the route is never registered");
+});
+
+test("a retry is still judged from where the task began", () => {
+	const store = parseStore(sample);
+	const task = store.tasks[2];
+	markDoing(store, task, "first");
+	assert.equal(hasCommittedWork(store, task), false);
+	recordFailure(store, task, "half of it is missing");
+	markDoing(store, task, "second");
+	assert.equal(store.run.base_commit, "first", "the first attempt's commits stay in the evidence");
+	assert.equal(store.run.attempt_commit, "second", "a revert only reaches back to this attempt");
+	assert.equal(hasCommittedWork(store, task), true);
+
+	const reread = parseStore(serializeStore(store));
+	assert.equal(reread.run.base_commit, "first");
+	assert.equal(reread.run.attempt_commit, "second");
+
+	markDoing(store, store.tasks[1], "third");
+	assert.equal(store.run.base_commit, "third", "another task starts its own base");
 });
 
 /**

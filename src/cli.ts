@@ -80,6 +80,7 @@ import {
 	unfinishedChildren,
 	loadStore,
 	markBlocked,
+	hasCommittedWork,
 	markDoing,
 	markDone,
 	nextReady,
@@ -505,6 +506,7 @@ function assignmentOptions(env: Env, task: Task): PromptOptions {
 		workerTools: env.config.project.worker_tools,
 		interruptedThinking: task.interrupted_thinking,
 		carriedWork: env.store.run.carried === task.id,
+		committedWork: hasCommittedWork(env.store, task),
 		testCommand: env.config.verify.test_command,
 	};
 }
@@ -1522,13 +1524,13 @@ async function runLoop(
 				}
 			} else {
 				env.store.run.carried = "";
-				const base = env.store.run.base_commit ?? "";
+				const base = env.store.run.attempt_commit ?? "";
 				// The revert puts the committed queue file back, and with it
 				// running = true: a `build stop` written during the attempt was
 				// wiped, and the run went on to the retry (cadweb, 2026-12-09).
 				const stop = stopRequested(env.storeFile);
 				if (await revertTo(env.cwd, base)) console.error(`  reverted the working tree to ${base.slice(0, 7)}`);
-				else console.error("  could not revert the working tree; the next iteration may refuse to start");
+				else console.error("  kept the working tree: the attempt made commits of its own, and the retry builds on them");
 				if (stop) env.store.run.running = false;
 				// The revert also put back the committed run state, which says
 				// running = false whenever the last commit was made while a stop

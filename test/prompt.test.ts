@@ -497,6 +497,10 @@ test("a rejected retry is told its edits were discarded and to redo the whole ta
 	assert.match(reverted, /including any part the rejection says was fine/);
 	assert.doesNotMatch(reverted, /Do not redesign work that was already accepted/);
 
+	const committed = renderActPrompt(store, task, { mode: "tool", committedWork: true, lastFailure: "Missing the api.md row." });
+	assert.match(committed, /commits earlier attempts made for this task are still in place/);
+	assert.doesNotMatch(committed, /Its edits were discarded/);
+
 	const carried = renderActPrompt(store, task, { mode: "tool", carriedWork: true, lastFailure: "Missing the api.md row." });
 	assert.match(carried, /Its edits are still on disk/);
 });

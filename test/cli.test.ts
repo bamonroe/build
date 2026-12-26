@@ -787,6 +787,42 @@ test("a stop written while a run holds the queue survives the run's next save", 
 	fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a retry's evidence still covers what an earlier attempt committed", async () => {
+	// Attempt 1 commits first.js and is rejected; attempt 2 commits second.js.
+	// The checks are chosen by path, so the first file's suite running on the
+	// retry shows its diff reached back to the start of the task.
+	const repo = fs.mkdtempSync(path.join(os.tmpdir(), "build-retry-base-"));
+	const bin = fs.mkdtempSync(path.join(os.tmpdir(), "build-retry-base-bin-"));
+	const ran = path.join(bin, "ran");
+	execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+	execFileSync("git", ["config", "user.email", "t@t"], { cwd: repo });
+	execFileSync("git", ["config", "user.name", "t"], { cwd: repo });
+	fs.writeFileSync(
+		path.join(repo, "build.toml"),
+		`[models]\nworker = "ollama/fake"\nverifier = "ollama/fake"\n\n[loop]\ncheckpoint = "commit"\n\n[verify]\ntest_command = "true"\nmax_attempts = 2\n\n` +
+			`[[verify.suites]]\nname = "first"\npaths = ["first.js"]\ncommand = "echo first >> ${ran}; exit 1"\n`,
+	);
+	fs.writeFileSync(
+		path.join(repo, "build-queue.toml"),
+		`[run]\nrunning = true\ncurrent = ""\niterations = 0\n\n[[task]]\nid = "t"\ntitle = "Write the files"\nlevel = "act"\nkind = "code"\nstatus = "todo"\nattempts = 0\n`,
+	);
+	execFileSync("git", ["add", "-A"], { cwd: repo });
+	execFileSync("git", ["commit", "-qm", "base"], { cwd: repo });
+	fs.writeFileSync(
+		path.join(bin, "pi"),
+		"#!/bin/sh\nif [ -f first.js ]; then f=second.js; else f=first.js; fi\necho work > $f\ngit add $f && git commit -qm $f\n",
+		{ mode: 0o755 },
+	);
+
+	await run("node", ["--experimental-strip-types", cli, "run", "--max", "3", "--cwd", repo], {
+		cwd: repo,
+		env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+	}).catch((error: { stdout?: string; stderr?: string }) => error);
+
+	assert.ok(fs.existsSync(path.join(repo, "second.js")), "the retry ran");
+	assert.equal(fs.readFileSync(ran, "utf8"), "first\nfirst\n");
+});
+
 test("a stop asked for during an attempt survives the attempt's rejection", async () => {
 	// The revert after a rejection restores the committed queue file, which
 	// says running = true, so the stop was wiped and the run went on to the
