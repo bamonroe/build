@@ -94,6 +94,7 @@ import {
 	type Task,
 } from "./store.ts";
 import { completerFor } from "./providers.ts";
+import { diskPaths, shortDisk } from "./disk.ts";
 import { verifierOutage, waitForProvider, workerOutage, type WaitOutcome } from "./outage.ts";
 import { verify, type Verdict } from "./verify.ts";
 
@@ -1068,6 +1069,31 @@ function endOutage(env: Env, outcome: WaitOutcome, who: string, persist: () => v
 	return ending(EXIT_ERROR, `halted: the ${who} has refused calls for ${formatDuration(env.config.loop.outage_max_wait_ms)}`);
 }
 
+/** What the disk check has to say when a disk is too full to work on, else undefined. */
+function diskShortage(env: Env): string | undefined {
+	const short = shortDisk(diskPaths(env.cwd), env.config.loop.min_free_disk_mb);
+	return short && `${short.path} has ${short.freeMb} MB free, under loop.min_free_disk_mb = ${env.config.loop.min_free_disk_mb}`;
+}
+
+/** Wait for room on the disk. Undefined to carry on; an exit code when the run has to end. */
+async function waitForDisk(env: Env, shortage: string, persist: () => void, refresh?: () => void): Promise<number | undefined> {
+	console.error(`⏸ the disk is too full to work on: ${shortage}; nothing is judged until there is room`);
+	const outcome = await waitOutage(env, "disk", Date.now(), async () => !diskShortage(env));
+	refresh?.();
+	if (outcome === "back") {
+		console.error("▶ the disk has room again");
+		return undefined;
+	}
+	if (outcome === "stopped") {
+		console.log("loop stopped");
+		return ending(EXIT_OK, "stopped on request");
+	}
+	env.store.run.running = false;
+	persist();
+	console.error(`halting: ${diskShortage(env) ?? shortage}; no attempt was spent, so free some space and start the run again`);
+	return ending(EXIT_ERROR, `halted: the disk is too full: ${shortage}`);
+}
+
 /**
  * Why the run in progress ended, for the run-finished event. Set by the return
  * that ends it; module state because the run is one per process.
@@ -1113,6 +1139,13 @@ async function fullCheckpoint(env: Env, persist: () => void, why: string): Promi
 	let failed = failedRun(await runFullCheck(env));
 	if (failed) {
 		console.error(`  the full check failed (${failed.command}); running it once more to rule out a flaky test`);
+		failed = failedRun(await runFullCheck(env));
+	}
+	// A check that failed for want of disk says nothing about the commits, and
+	// what follows would undo them.
+	for (let shortage = failed && diskShortage(env); shortage; shortage = failed && diskShortage(env)) {
+		const code = await waitForDisk(env, shortage, persist);
+		if (code !== undefined) return code;
 		failed = failedRun(await runFullCheck(env));
 	}
 	if (!failed) {
@@ -1302,6 +1335,13 @@ async function runLoop(
 			persist();
 			return ending(EXIT_ERROR, "halted: the working tree is dirty and checkpoint = require-clean");
 		}
+		const noRoom = dryRun ? undefined : diskShortage(env);
+		if (noRoom) {
+			const code = await waitForDisk(env, noRoom, persist, refresh);
+			if (code !== undefined) return code;
+			iteration--;
+			continue;
+		}
 		if (carried) console.error(`  carrying forward ${task.id}'s unfinished work from the previous attempt`);
 
 		markDoing(env.store, task, await headCommit(env.cwd));
@@ -1359,7 +1399,23 @@ async function runLoop(
 		// A declared blocker is a claim about the task, not the diff, so it is
 		// taken at face value rather than sent to the verifier.
 		const blocker = findBlockMarker(result.output);
+		// An attempt that failed on a full disk was not judged either, whatever
+		// it says went wrong.
+		const waitedForDisk = async (): Promise<{ code?: number } | undefined> => {
+			const shortage = dryRun ? undefined : diskShortage(env);
+			if (!shortage) return undefined;
+			refresh();
+			await putBackUnjudged(env, task.id, persist);
+			console.error(`⏸ ${task.id} waits for disk space; not counted as an attempt`);
+			return { code: await waitForDisk(env, shortage, persist, refresh) };
+		};
 		if (blocker) {
+			const waited = await waitedForDisk();
+			if (waited) {
+				if (waited.code !== undefined) return waited.code;
+				iteration--;
+				continue;
+			}
 			markBlocked(env.store, current, blocker);
 			persist();
 			console.error(`⊘ ${current.id} blocked by the worker: ${blocker}`);
@@ -1401,6 +1457,14 @@ async function runLoop(
 			judged = await verifyTask(env, current);
 		}
 		outageSince = undefined;
+		if (!judged.pass) {
+			const waited = await waitedForDisk();
+			if (waited) {
+				if (waited.code !== undefined) return waited.code;
+				iteration--;
+				continue;
+			}
+		}
 
 		// A rejection after a session that died on the output cap says so, or the
 		// retry is handed the same prompt and makes the same mistake.

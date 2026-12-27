@@ -117,6 +117,9 @@ on_silent_stop = "halt"
 # halts at once). Defaults: ten minutes, twelve hours.
 outage_retry_ms = 600000
 outage_max_wait_ms = 43200000
+# Below this much free space on any disk an attempt writes to, the run waits
+# for room the same way and judges nothing. 0 turns the check off.
+min_free_disk_mb = 5120
 
 [decompose]
 # Smallest breakdown accepted from a scope or an epic. One child is a rename,

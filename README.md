@@ -656,6 +656,14 @@ matter most:
   once). `build stop` ends the wait. Before this, a Codex subscription's usage
   limit read as "No file changes were made" three times, blocked a good task
   and halted a five-hour run.
+- `loop.min_free_disk_mb` — the free space, in megabytes, that the project's
+  disk, the home folder's, the temporary folder's and `/` must each have
+  (default 5120; `0` turns the check off). A run looks before it starts a task,
+  when an attempt fails and when the full check fails. Below the floor it
+  rejects nothing, undoes nothing and spends no attempt: it keeps the work,
+  looks again every `outage_retry_ms`, and halts after `outage_max_wait_ms`.
+  Before this, a disk that filled overnight blocked a good task in three
+  attempts and halted an eighteen-hour run.
 - `plan.max_children` / `plan.research_budget` / `plan.look_budget` /
   `plan.max_depth` / `plan.memory_file` — the size of a round, how many rounds a
   branch may close with research alone, how many inspection calls a round may

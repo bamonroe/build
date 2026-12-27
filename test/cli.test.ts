@@ -776,6 +776,51 @@ test("a worker turned away by its provider's limit spends no attempt", async () 
 	assert.equal(store.run.running, false);
 });
 
+const WIRE_TASK = `\n[[task]]\nid = "eq.wire"\ntitle = "Wire the screen to the engine"\nparent = "eq"\nlevel = "act"\nkind = "code"\nstatus = "todo"\nattempts = 0\n`;
+
+test("a disk without room stops the run before a task starts, and spends no attempt", async () => {
+	const { store, stdout, stderr } = await planningRound("exit 1", {
+		loop: "outage_max_wait_ms = 0\nmin_free_disk_mb = 1000000000000\n",
+		extraTasks: WIRE_TASK,
+	});
+	const task = store.tasks.find((t) => t.id === "eq.wire");
+	assert.equal(task?.status, "todo");
+	assert.equal(task?.attempts ?? 0, 0);
+	assert.match(stderr, /halting: .* MB free, under loop\.min_free_disk_mb/);
+	assert.doesNotMatch(stdout, /=== \[1\//, "no session is started");
+	assert.equal(store.run.running, false);
+});
+
+test("an attempt that fails on a full disk is put back unjudged", async () => {
+	// The disk fills while the worker runs: a preload makes the free space read
+	// as nothing once the fake worker has left its marker.
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-disk-"));
+	const full = path.join(dir, "full");
+	const preload = path.join(dir, "preload.cjs");
+	fs.writeFileSync(
+		preload,
+		`const fs = require("node:fs");\nconst real = fs.statfsSync;\nfs.statfsSync = (...a) => fs.existsSync(${JSON.stringify(full)}) ? { bavail: 0, bsize: 4096 } : real(...a);\nrequire("node:module").syncBuiltinESMExports();\n`,
+	);
+	const before = process.env.NODE_OPTIONS;
+	process.env.NODE_OPTIONS = `--require ${preload}`;
+	try {
+		const { store, stdout, stderr } = await planningRound(`touch ${full}\nexit 1`, {
+			loop: "outage_max_wait_ms = 0\nmin_free_disk_mb = 1\n",
+			extraTasks: WIRE_TASK,
+		});
+		const task = store.tasks.find((t) => t.id === "eq.wire");
+		assert.match(stdout, /=== \[1\//, "the session did start");
+		assert.equal(task?.status, "todo");
+		assert.equal(task?.attempts ?? 0, 0);
+		assert.match(stderr, /not counted as an attempt/);
+		assert.doesNotMatch(stderr, /rejected \(attempt/);
+	} finally {
+		if (before === undefined) delete process.env.NODE_OPTIONS;
+		else process.env.NODE_OPTIONS = before;
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("a stop written while a run holds the queue survives the run's next save", () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-stop-"));
 	const file = path.join(dir, "build-queue.toml");

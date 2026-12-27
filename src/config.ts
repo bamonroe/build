@@ -230,6 +230,12 @@ export interface Config {
 		 * The task waits as `todo` with its attempts untouched either way.
 		 */
 		outage_max_wait_ms: number;
+		/**
+		 * Free megabytes every disk an attempt writes to must have (src/disk.ts).
+		 * Below it the run waits for room, on the outage clocks, and judges
+		 * nothing. 0 turns the check off.
+		 */
+		min_free_disk_mb: number;
 	};
 	plan: {
 		/**
@@ -432,6 +438,7 @@ export const DEFAULT_CONFIG: Config = {
 		// five hours, so twelve covers one with room, and a weekly cap halts.
 		outage_retry_ms: 600_000,
 		outage_max_wait_ms: 43_200_000,
+		min_free_disk_mb: 5_120,
 	},
 	plan: {
 		max_children: 5,
@@ -611,6 +618,7 @@ export function parseConfig(text: string): Config {
 			on_silent_stop,
 			outage_retry_ms: Math.max(1_000, pickNumber(loop, "outage_retry_ms", DEFAULT_CONFIG.loop.outage_retry_ms)),
 			outage_max_wait_ms: Math.max(0, pickNumber(loop, "outage_max_wait_ms", DEFAULT_CONFIG.loop.outage_max_wait_ms)),
+			min_free_disk_mb: Math.max(0, pickNumber(loop, "min_free_disk_mb", DEFAULT_CONFIG.loop.min_free_disk_mb)),
 		},
 		plan: {
 			max_children: Math.max(1, pickNumber(plan, "max_children", DEFAULT_CONFIG.plan.max_children)),
