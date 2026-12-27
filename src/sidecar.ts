@@ -61,6 +61,8 @@ export interface RunState {
 	verified_commit?: string;
 	/** Acts accepted since that commit, counted toward `verify.full_every`. */
 	unchecked?: number;
+	/** The commit the live service runs, when `[deploy]` has the driver deploy. */
+	deployed_commit?: string;
 }
 
 export interface Sidecar {
@@ -89,6 +91,7 @@ export function emptyRunState(): RunState {
 		carried: "",
 		verified_commit: "",
 		unchecked: 0,
+		deployed_commit: "",
 	};
 }
 
@@ -159,6 +162,7 @@ export function parseSidecar(text: string): Sidecar {
 			carried: asString(runTable.carried),
 			verified_commit: asString(runTable.verified_commit),
 			unchecked: asNumber(runTable.unchecked),
+			deployed_commit: asString(runTable.deployed_commit),
 		},
 		tasks,
 	};

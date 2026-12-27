@@ -154,6 +154,8 @@ test("a failing full check is bisected to the task that broke it, which is undon
 			'name = "all"',
 			'command = "true"',
 			'paths = ["*"]',
+			"[deploy]",
+			'command = "git rev-parse HEAD >> .git/deployed"',
 		].join("\n"),
 	);
 	const queue = (statuses: string[], extraRun = "") =>
@@ -179,7 +181,8 @@ test("a failing full check is bisected to the task that broke it, which is undon
 	git(repo, "commit", "-qm", "build(b): Task b");
 
 	fs.writeFileSync(path.join(repo, "c.txt"), "c\n");
-	fs.writeFileSync(store, queue(["done", "done", "done"], `verified_commit = "${base}"\nunchecked = 3`));
+	const afterB = await headCommit(repo);
+	fs.writeFileSync(store, queue(["done", "done", "done"], `verified_commit = "${base}"\nunchecked = 3\ndeployed_commit = "${afterB}"`));
 	git(repo, "add", "-A");
 	git(repo, "commit", "-qm", "build(c): Task c");
 
@@ -200,6 +203,8 @@ test("a failing full check is bisected to the task that broke it, which is undon
 	assert.equal(after.tasks.find((task) => task.id === "c")?.status, "todo", "the task after it is redone");
 	assert.equal(after.run.verified_commit, afterA);
 	assert.equal(after.run.unchecked, 0);
+	assert.equal(fs.readFileSync(path.join(repo, ".git", "deployed"), "utf8").trim(), afterA, "the undone work is taken off the service");
+	assert.equal(after.run.deployed_commit, afterA);
 });
 
 test("a failing full check with only queue commits since the last green one halts rather than undoing a round", async () => {

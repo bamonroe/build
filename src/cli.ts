@@ -35,6 +35,7 @@ import {
 	evidenceFilePath,
 	filesOfCommit,
 	gatherEvidence,
+	changedFiles,
 	headCommit,
 	isGitRepo,
 	isTreeClean,
@@ -94,6 +95,7 @@ import {
 	type Task,
 } from "./store.ts";
 import { completerFor } from "./providers.ts";
+import { DEPLOY_NOTE, deployDue } from "./deploy.ts";
 import { diskPaths, shortDisk } from "./disk.ts";
 import { verifierOutage, waitForProvider, workerOutage, type WaitOutcome } from "./outage.ts";
 import { verify, type Verdict } from "./verify.ts";
@@ -225,6 +227,7 @@ async function verifyTask(env: Env, task: Task, signal?: AbortSignal): Promise<V
 
 	if (!env.config.verify.enabled) return { pass: true, reason: "Verification disabled.", mechanical: true };
 	const evidence = await evidenceFor(env, readClaim(claimFilePath(env.cwd), task.id));
+	if (env.config.deploy.command) evidence.checksNote = [evidence.checksNote, DEPLOY_NOTE].filter(Boolean).join("\n");
 	noteOverflow(env, task, evidence.files);
 	return verify(task, evidence, verifierFor(env, signal));
 }
@@ -509,6 +512,7 @@ function assignmentOptions(env: Env, task: Task): PromptOptions {
 		carriedWork: env.store.run.carried === task.id,
 		committedWork: hasCommittedWork(env.store, task),
 		testCommand: env.config.verify.test_command,
+		deployCommand: env.config.deploy.command,
 	};
 }
 
@@ -1207,6 +1211,8 @@ async function undoBreakingTask(env: Env, persist: () => void, head: string, fai
 	// The reset put back the committed run state, which a persist() would read
 	// as a stop when it says running = false; write the live state over it.
 	saveStore(env.storeFile, env.store);
+	// The undone work may be live; put back what the branch now holds.
+	await deployAccepted(env, () => saveStore(env.storeFile, env.store));
 	const task = findTask(env.store, taskId);
 	if (!task) return haltOnCheck(env, persist, `the full check first fails at ${culprit.slice(0, 7)}, and its task ${taskId} is not in the queue it left`, failed);
 
@@ -1225,6 +1231,37 @@ async function undoBreakingTask(env: Env, persist: () => void, head: string, fai
 	}
 	persist();
 	return undefined;
+}
+
+/**
+ * Run `[deploy] command` when what changed since the last deploy reaches the
+ * running service.
+ *
+ * Measured from the commit that is live rather than from the act just accepted,
+ * so a deploy that failed is tried again after the next act, and work a full
+ * check undid is taken off the service. A failure is reported and does not end
+ * the run: the work is right, and the service still runs what it did.
+ */
+async function deployAccepted(env: Env, persist: () => void): Promise<void> {
+	const { command, paths, timeout_ms } = env.config.deploy;
+	if (!command || !(await isGitRepo(env.cwd))) return;
+	const head = await headCommit(env.cwd);
+	const live = env.store.run.deployed_commit ?? "";
+	if (!head || live === head) return;
+	if (live && !deployDue(paths, await changedFiles(env.cwd, live, queueExcludes(env)))) return;
+	const started = Date.now();
+	console.log(`[build] deploying ${head.slice(0, 7)}`);
+	// BUILD_DRIVER marks a worker's session; a deploy script may refuse one.
+	const result = await runCommand(env.cwd, command, timeout_ms, 4000, childEnv(env.config, { BUILD_DRIVER: "" }));
+	if (!result.ok) {
+		console.error(`✗ the deploy of ${head.slice(0, 7)} failed (exit ${result.code}); trying again after the next accepted act:\n${result.output}`);
+		note(env, { type: "deploy-failed", reason: `${head.slice(0, 7)}: ${command} exited ${result.code}` });
+		return;
+	}
+	env.store.run.deployed_commit = head;
+	persist();
+	console.log(`✓ deployed ${head.slice(0, 7)} in ${formatDuration(Date.now() - started)}`);
+	note(env, { type: "deployed", reason: head.slice(0, 7) });
 }
 
 /**
@@ -1523,6 +1560,8 @@ async function runLoop(
 				const code = await fullCheckpoint(env, persist, `${every} acts since the last one`);
 				if (code !== undefined) return code;
 			}
+			// After the full check when one was due, so what it undoes is never deployed.
+			if (!dryRun) await deployAccepted(env, persist);
 			continue;
 		}
 

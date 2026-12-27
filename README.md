@@ -703,6 +703,19 @@ matter most:
   commands wait for the checkpoint. Measured in cadweb (2026-12-09): the full
   check was about 2½ minutes on every task, run twice (worker and verifier),
   against well under a minute of editing.
+- `[deploy]` (`command`, `paths`, `timeout_ms`) — who puts work live. With a
+  `command`, the driver runs it after each accepted act, once the full check has
+  passed if one was due, and only when a file under `paths` changed since the
+  commit that is live (`run.deployed_commit`; no `paths` means any file).
+  Workers and planners are told not to deploy, and the verifier is told not to
+  ask for it. When a failing full check undoes work, the driver deploys the
+  branch it left. A deploy that fails is reported (`deploy-failed`) and tried
+  again after the next accepted act; it does not end the run. It needs commits,
+  so `checkpoint = "off"` deploys nothing. A worker's session has
+  `BUILD_DRIVER=shell` in its environment and the driver's own deploy does not,
+  so a deploy script can refuse the former. Only `build run` deploys. Before
+  this, cadweb's workers followed the project's "deploy after pushing" and an
+  item was live while its checks still ran.
 - A killed attempt also hands its **reasoning** to its retry. The message being
   generated when the budget runs out never finishes, so it never reaches the
   session file; the driver reads the live event stream instead and keeps the

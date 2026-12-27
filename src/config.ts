@@ -6,6 +6,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Suite } from "./checks.ts";
+import type { DeployConfig } from "./deploy.ts";
 import { isRaw, parseToml } from "./toml.ts";
 
 export interface Config {
@@ -173,6 +174,8 @@ export interface Config {
 	 * dropped by `childEnv` so it cannot take effect.
 	 */
 	env: Record<string, string>;
+	/** `[deploy]`: how the driver puts an accepted act live. See src/deploy.ts. */
+	deploy: DeployConfig;
 	loop: {
 		max_iterations: number;
 		/**
@@ -426,6 +429,7 @@ export const DEFAULT_CONFIG: Config = {
 		teardown_command: "",
 	},
 	env: {},
+	deploy: { command: "", paths: [], timeout_ms: 900_000 },
 	loop: {
 		max_iterations: 50,
 		worker_timeout_ms: 0,
@@ -560,6 +564,7 @@ export function parseConfig(text: string): Config {
 	const context = section(doc, "context");
 	const ollama = section(doc, "ollama");
 	const project = section(doc, "project");
+	const deploy = section(doc, "deploy");
 
 	const workerTimeout = Math.max(0, pickNumber(loop, "worker_timeout_ms", DEFAULT_CONFIG.loop.worker_timeout_ms));
 	// `decompose_timeout_ms` was this key's name while the levels were a ladder.
@@ -608,6 +613,11 @@ export function parseConfig(text: string): Config {
 			teardown_command: pickString(project, "teardown_command", DEFAULT_CONFIG.project.teardown_command),
 		},
 		env: pickEnv(doc),
+		deploy: {
+			command: pickString(deploy, "command", DEFAULT_CONFIG.deploy.command).trim(),
+			paths: pickStringArray(deploy, "paths", DEFAULT_CONFIG.deploy.paths),
+			timeout_ms: Math.max(0, pickNumber(deploy, "timeout_ms", DEFAULT_CONFIG.deploy.timeout_ms)),
+		},
 		loop: {
 			max_iterations: pickNumber(loop, "max_iterations", DEFAULT_CONFIG.loop.max_iterations),
 			worker_timeout_ms: workerTimeout,

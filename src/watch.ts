@@ -29,6 +29,10 @@ export type RunEventType =
 	| "check-passed"
 	/** The full check failed and no task could take the blame; the run halts. */
 	| "check-failed"
+	/** `[deploy] command` put the branch live after an accepted act. */
+	| "deployed"
+	/** It did not; the run goes on and tries again after the next accepted act. */
+	| "deploy-failed"
 	| "run-finished";
 
 export interface RunEvent {
@@ -144,6 +148,7 @@ export function exitCodeFor(event: RunEvent): number {
 		case "task-rejected":
 		case "task-blocked":
 		case "check-failed":
+		case "deploy-failed":
 			return 1;
 		case "run-finished":
 			return event.code ? 1 : 0;

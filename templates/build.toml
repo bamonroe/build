@@ -121,6 +121,15 @@ outage_max_wait_ms = 43200000
 # for room the same way and judges nothing. 0 turns the check off.
 min_free_disk_mb = 5120
 
+# Who puts work live. Set, the loop runs `command` after each accepted act that
+# changed a file under `paths` (none: any file), and workers are told not to
+# deploy, so nothing unjudged goes live. Empty, the loop deploys nothing.
+#
+#   [deploy]
+#   command = "scripts/deploy.sh"
+#   paths = ["src/", "server/"]
+#   timeout_ms = 900000
+
 [decompose]
 # Smallest breakdown accepted from a scope or an epic. One child is a rename,
 # not a breakdown — a scope that turns out to be a single atomic task should be

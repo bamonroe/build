@@ -3,6 +3,7 @@
  * restating the harness is a token not spent on the task.
  */
 
+import { deployBlock } from "./deploy.ts";
 import {
 	assignmentFor,
 	depthOf,
@@ -56,6 +57,8 @@ export interface PromptOptions {
 	buildCommand?: string;
 	workerCheck?: string;
 	testCommand?: string;
+	/** The driver's own deploy command; set, the worker is told to leave deploying to it. */
+	deployCommand?: string;
 	/** How this project's code is read and changed — its tools, in its own words. */
 	workerTools?: string;
 	/** What the previous attempt was reasoning about when its budget ran out. */
@@ -308,6 +311,9 @@ export function renderPlanPrompt(store: Store, task: Task, options: PromptOption
 	// planner told about an outline tool only at the end has already grepped.
 	const planTools = toolingBlock(options.workerTools);
 	if (planTools) parts.push(planTools);
+
+	const planDeploy = deployBlock(options.deployCommand, true);
+	if (planDeploy) parts.push(planDeploy);
 
 	parts.push(
 		[
@@ -699,6 +705,9 @@ export function renderActPrompt(store: Store, task: Task, options: PromptOptions
 
 	const checks = verificationBlock(options);
 	if (checks) parts.push(checks);
+
+	const deploy = deployBlock(options.deployCommand, false);
+	if (deploy) parts.push(deploy);
 
 	const v = DRIVER_VOCABULARY[options.mode];
 	parts.push(["## Finishing", v.finishAct, v.actBlocked].join("\n"));

@@ -473,6 +473,7 @@ export function parseStore(text: string, options: ParseOptions = {}): Store {
 			carried: asString(runTable.carried),
 			verified_commit: asString(runTable.verified_commit),
 			unchecked: asNumber(runTable.unchecked),
+			deployed_commit: asString(runTable.deployed_commit),
 		};
 		delete store.doc.run;
 	}
